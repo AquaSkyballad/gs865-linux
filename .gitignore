@@ -1,0 +1,12 @@
+# Local configuration and build output
+/config/local.*
+!/config/local.example
+/build/
+/out/
+/dist/
+
+# Editor and Python cache files
+.vscode/
+.idea/
+__pycache__/
+*.py[cod]

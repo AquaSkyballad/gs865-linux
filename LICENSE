@@ -1,0 +1,18 @@
+Licensing / 许可证说明
+=====================
+
+English
+-------
+Original project code is licensed under the MIT License, unless a file specifies otherwise. See LICENSES/MIT.txt.
+
+Original documentation is licensed under the Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0), unless a file specifies otherwise. See LICENSES/CC-BY-SA-4.0.txt.
+
+Upstream-derived and third-party material retains its applicable license and copyright notices. See the relevant files and their accompanying attribution.
+
+中文
+----
+本项目原创代码采用 MIT 许可证，文件另有说明的除外。许可证全文见 LICENSES/MIT.txt。
+
+本项目原创文档采用知识共享署名-相同方式共享 4.0 国际许可证（CC BY-SA 4.0），文件另有说明的除外。许可证全文见 LICENSES/CC-BY-SA-4.0.txt。
+
+引用或修改的上游及第三方材料保留其适用的许可证和版权声明，具体见相关文件及其来源说明。
