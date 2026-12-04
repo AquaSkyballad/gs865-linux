@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+if [ -c /dev/console ]; then
+    exec </dev/console >/dev/console 2>&1
+fi
+
+say() { echo "GS865 init: $*"; }
+fail() { say "$*"; exec sh; }
+
+# Allow time for the SD controller to enumerate the card.
+i=0
+while [ "$i" -lt 80 ]; do
+    [ -b /dev/mmcblk0p2 ] && break
+    sleep 0.5
+    i=$((i + 1))
+done
+
+# Keep the filesystem backing the loop device mounted after switch_root.
+root_found=0
+for spec in '/dev/mmcblk0p2 exfat' '/dev/mmcblk0p2 ext4' '/dev/mmcblk0p1 vfat'; do
+    set -- $spec
+    [ -b "$1" ] || continue
+    mount -t "$2" -o rw,noatime "$1" /mnt || continue
+    if [ -f /mnt/root.img ] && mount -t ext4 -o loop,rw /mnt/root.img /newroot; then
+        root_found=1
+        break
+    fi
+    umount /mnt || fail 'Failed to unmount the SD partition'
+done
+[ "$root_found" -eq 1 ] || fail 'No bootable root.img found on the SD card'
+
+mkdir -p /newroot/dev /newroot/proc /newroot/sys /newroot/mnt/bootimg || fail 'Cannot prepare the new root'
+mount --move /mnt /newroot/mnt/bootimg || fail 'Cannot move the backing mount'
+mount --move /dev /newroot/dev || fail 'Cannot move /dev'
+mount --move /proc /newroot/proc || fail 'Cannot move /proc'
+mount --move /sys /newroot/sys || fail 'Cannot move /sys'
+exec switch_root /newroot /sbin/init

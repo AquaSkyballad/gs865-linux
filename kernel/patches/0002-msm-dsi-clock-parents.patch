@@ -1,0 +1,80 @@
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -118,6 +118,11 @@
+ 	struct clk *esc_clk;
+ 	struct clk *pixel_clk;
+ 	struct clk *byte_intf_clk;
++	/* GS865: optional DSI clock muxes and PHY PLL parents. */
++	struct clk *gs865_pix_mux;
++	struct clk *gs865_byte_mux;
++	struct clk *gs865_pll_dsi_clk;
++	struct clk *gs865_pll_byte_clk;
+ 
+ 	/*
+ 	 * Clocks which needs to be properly parented between DISPCC and DSI PHY
+@@ -266,8 +271,30 @@
+ int dsi_clk_init_6g_v2(struct msm_dsi_host *msm_host)
+ {
+ 	struct platform_device *pdev = msm_host->pdev;
++	struct device *dev = &pdev->dev;
+ 	int ret = 0;
+ 
++	/*
++	 * GS865: the board wires DISPCC clock muxes that must be fed from the
++	 * DSI PHY PLLs. They are optional so other boards are unaffected.
++	 */
++	msm_host->gs865_pix_mux = devm_clk_get_optional(dev, "pix_mux");
++	if (IS_ERR(msm_host->gs865_pix_mux))
++		return dev_err_probe(dev, PTR_ERR(msm_host->gs865_pix_mux),
++				     "Failed to get pix_mux clock\n");
++	msm_host->gs865_byte_mux = devm_clk_get_optional(dev, "byte_mux");
++	if (IS_ERR(msm_host->gs865_byte_mux))
++		return dev_err_probe(dev, PTR_ERR(msm_host->gs865_byte_mux),
++				     "Failed to get byte_mux clock\n");
++	msm_host->gs865_pll_dsi_clk = devm_clk_get_optional(dev, "pll_dsi");
++	if (IS_ERR(msm_host->gs865_pll_dsi_clk))
++		return dev_err_probe(dev, PTR_ERR(msm_host->gs865_pll_dsi_clk),
++				     "Failed to get pll_dsi clock\n");
++	msm_host->gs865_pll_byte_clk = devm_clk_get_optional(dev, "pll_byte");
++	if (IS_ERR(msm_host->gs865_pll_byte_clk))
++		return dev_err_probe(dev, PTR_ERR(msm_host->gs865_pll_byte_clk),
++				     "Failed to get pll_byte clock\n");
++
+ 	msm_host->byte_intf_clk = msm_clk_get(pdev, "byte_intf");
+ 	if (IS_ERR(msm_host->byte_intf_clk)) {
+ 		ret = PTR_ERR(msm_host->byte_intf_clk);
+@@ -379,6 +406,25 @@
+ 	return clk_bulk_prepare_enable(msm_host->num_bus_clks, msm_host->bus_clks);
+ }
+ 
++/* GS865: feed the DISPCC muxes from the DSI PHY PLLs before setting rates. */
++static void gs865_dsi_reparent(struct msm_dsi_host *msm_host)
++{
++	int ret;
++
++	if (msm_host->gs865_pix_mux && msm_host->gs865_pll_dsi_clk) {
++		ret = clk_set_parent(msm_host->gs865_pix_mux,
++				     msm_host->gs865_pll_dsi_clk);
++		if (ret)
++			pr_err("gs865: reparent pix_mux failed %d\n", ret);
++	}
++	if (msm_host->gs865_byte_mux && msm_host->gs865_pll_byte_clk) {
++		ret = clk_set_parent(msm_host->gs865_byte_mux,
++				     msm_host->gs865_pll_byte_clk);
++		if (ret)
++			pr_err("gs865: reparent byte_mux failed %d\n", ret);
++	}
++}
++
+ int dsi_link_clk_set_rate_6g(struct msm_dsi_host *msm_host)
+ {
+ 	int ret;
+@@ -386,6 +432,8 @@
+ 	DBG("Set clk rates: pclk=%lu, byteclk=%lu",
+ 	    msm_host->pixel_clk_rate, msm_host->byte_clk_rate);
+ 
++	gs865_dsi_reparent(msm_host);
++
+ 	ret = dev_pm_opp_set_rate(&msm_host->pdev->dev,
+ 				  msm_host->byte_clk_rate);
+ 	if (ret) {

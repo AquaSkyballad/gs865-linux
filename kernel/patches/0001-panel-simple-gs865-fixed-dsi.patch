@@ -1,0 +1,87 @@
+Subject: [PATCH] drm/panel: add preset modes for GS865 HDMI output
+
+Describe the GS865 display as a four-lane DSI endpoint with preset timings.
+Keep 1080p60 preferred and add 720p60, 1440p30/60 and UHD 4K30/60.
+MSM DSI mode validation still enforces the link clock limits.
+
+License: the permissive notice in upstream panel-simple.c.
+/*
+ * Copyright (C) 2013, NVIDIA Corporation.  All rights reserved.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the "Software"),
+ * to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sub license,
+ * and/or sell copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice (including the
+ * next paragraph) shall be included in all copies or substantial portions
+ * of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
+ * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ * DEALINGS IN THE SOFTWARE.
+ */
+
+diff --git a/drivers/gpu/drm/panel/panel-simple.c b/drivers/gpu/drm/panel/panel-simple.c
+--- a/drivers/gpu/drm/panel/panel-simple.c
++++ b/drivers/gpu/drm/panel/panel-simple.c
+@@ -5306,8 +5306,53 @@
+ 	.lanes = 4,
+ };
+ 
++/* Preset timings for the GS865 display path, which has no EDID. */
++static const struct drm_display_mode gs865_dsi_modes[] = {
++	/* Keep the tested 1080p60 timings and sync polarity. */
++	{ DRM_MODE("1920x1080", DRM_MODE_TYPE_PREFERRED, 148500,
++		   1920, 2008, 2052, 2200, 0, 1080, 1084, 1089, 1125, 0,
++		   DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC) },
++	/* CTA-861 720p60. */
++	{ DRM_MODE("1280x720", 0, 74250,
++		   1280, 1390, 1430, 1650, 0, 720, 725, 730, 750, 0,
++		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC) },
++	/* 1440p60 CVT-RB and a 30 Hz variant with the same blanking. */
++	{ DRM_MODE("2560x1440", 0, 241500,
++		   2560, 2608, 2640, 2720, 0, 1440, 1443, 1448, 1481, 0,
++		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NVSYNC) },
++	{ DRM_MODE("2560x1440", 0, 120850,
++		   2560, 2608, 2640, 2720, 0, 1440, 1443, 1448, 1481, 0,
++		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NVSYNC) },
++	/* CTA-861 UHD 4K30/60. */
++	{ DRM_MODE("3840x2160", 0, 297000,
++		   3840, 4016, 4104, 4400, 0, 2160, 2168, 2178, 2250, 0,
++		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC) },
++	{ DRM_MODE("3840x2160", 0, 594000,
++		   3840, 4016, 4104, 4400, 0, 2160, 2168, 2178, 2250, 0,
++		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC) },
++};
++
++static const struct panel_desc_dsi gs865_dsi_panel = {
++	.desc = {
++		.modes = gs865_dsi_modes,
++		.num_modes = ARRAY_SIZE(gs865_dsi_modes),
++		.bpc = 8,
++		.size = {
++			.width = 1600,
++			.height = 900,
++		},
++		.connector_type = DRM_MODE_CONNECTOR_DSI,
++	},
++	.flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_SYNC_PULSE,
++	.format = MIPI_DSI_FMT_RGB888,
++	.lanes = 4,
++};
++
+ static const struct of_device_id dsi_of_match[] = {
+ 	{
++		.compatible = "aidlux,gs865-dsi-panel",
++		.data = &gs865_dsi_panel
++	}, {
+ 		.compatible = "auo,b080uan01",
+ 		.data = &auo_b080uan01
+ 	}, {

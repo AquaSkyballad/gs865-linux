@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Audio topology adapted from upstream sm8250-mtp.dts.
+ * Copyright (c) 2020, The Linux Foundation. All rights reserved.
+ */
+#include <dt-bindings/gpio/gpio.h>
+/* GS865 board settings applied after the upstream QRB5165 RB5 DTS. */
+
+/ {
+	model = "AidBox GS865 (QCS8250 / kona-iot)";
+	compatible = "aidlux,gs865", "qcom,qrb5165-rb5", "qcom,sm8250";
+
+	/* Qualcomm board identifiers for kona-iot. */
+	qcom,msm-id = <481 0x20001>;
+	qcom,board-id = <0x1001f 1>;
+
+	hdmi_audio: hdmi-audio {
+		compatible = "aidlux,gs865-hdmi-audio";
+		#sound-dai-cells = <0>;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		/delete-property/ bootargs;
+	};
+};
+
+/* LPASS audio clocks are provided by the ADSP firmware. */
+&adsp  { status = "okay"; firmware-name = "qcom/sm8250/adsp.mbn"; };
+&cdsp  { status = "okay"; firmware-name = "qcom/sm8250/cdsp.mbn"; };
+
+&rxmacro  { status = "okay"; };
+&txmacro  { status = "okay"; };
+&wsamacro { status = "okay"; };
+&vamacro  { status = "okay"; };
+&q6afedai {
+	status = "okay";
+
+	dai@16 {
+		qcom,sd-lines = <0>;
+	};
+};
+&q6asmdai { status = "okay"; };
+
+/* SoundWire controllers. */
+&swr0 { status = "okay"; };
+&swr1 {
+	status = "okay";
+
+	wcd_rx: wcd9380-rx@0,4 {
+		compatible = "sdw20217010d00";
+		reg = <0 4>;
+		qcom,rx-port-mapping = <1 2 3 4 5>;
+	};
+};
+&swr2 {
+	status = "okay";
+
+	wcd_tx: wcd9380-tx@0,3 {
+		compatible = "sdw20217010d00";
+		reg = <0 3>;
+		qcom,tx-port-mapping = <2 3 4 5>;
+	};
+};
+
+/* Match the board GPIO assignments for the inherited speaker nodes. */
+&left_spkr  { powerdown-gpios = <&tlmm 26  GPIO_ACTIVE_LOW>; };
+&right_spkr { powerdown-gpios = <&tlmm 127 GPIO_ACTIVE_LOW>; };
+
+/* WCD938x uses separate SoundWire devices for playback and capture. */
+&{/} {
+	wcd938x: audio-codec {
+		compatible = "qcom,wcd9380-codec";
+
+		reset-gpios = <&tlmm 32 GPIO_ACTIVE_LOW>;
+
+		vdd-buck-supply = <&vreg_s4a_1p8>;
+		vdd-rxtx-supply = <&vreg_s4a_1p8>;
+		vdd-io-supply = <&vreg_s4a_1p8>;
+		vdd-mic-bias-supply = <&vreg_bob>;
+
+		qcom,micbias1-microvolt = <1800000>;
+		qcom,micbias2-microvolt = <1800000>;
+		qcom,micbias3-microvolt = <1800000>;
+		qcom,micbias4-microvolt = <1800000>;
+		qcom,mbhc-buttons-vthreshold-microvolt = <75000 150000 237000 500000 500000 500000 500000 500000>;
+		qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
+		qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
+
+		qcom,rx-device = <&wcd_rx>;
+		qcom,tx-device = <&wcd_tx>;
+
+		#sound-dai-cells = <1>;
+	};
+};
+
+/* Register audio APR services directly; this setup omits PDR recovery. */
+&adsp {
+	glink-edge {
+		apr {
+			service@3 { /delete-property/ qcom,protection-domain; };
+			service@4 { /delete-property/ qcom,protection-domain; };
+			service@7 { /delete-property/ qcom,protection-domain; };
+			service@8 { /delete-property/ qcom,protection-domain; };
+		};
+	};
+};
+
+/* Route the sound card through WCD938x instead of the RB5 audio links. */
+&sound {
+	status = "okay";
+	model = "GS865-WCD9385";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pri_mi2s_active>;
+
+	audio-routing =
+		"MM_DL1", "MultiMedia1 Playback",
+		"MM_DL2", "MultiMedia2 Playback",
+		"MultiMedia3 Capture", "MM_UL3",
+		"IN1_HPHL", "HPHL_OUT",
+		"IN2_HPHR", "HPHR_OUT",
+		"AMIC1", "MIC BIAS1",
+		"AMIC2", "MIC BIAS2",
+		"AMIC3", "MIC BIAS3",
+		"TX SWR_ADC0", "ADC1_OUTPUT",
+		"TX SWR_ADC1", "ADC2_OUTPUT",
+		"TX SWR_ADC2", "ADC3_OUTPUT",
+		"TX SWR_ADC3", "ADC4_OUTPUT";
+
+	/delete-node/ hdmi-dai-link;
+	/delete-node/ dma-dai-link;
+	/delete-node/ va-dai-link;
+
+	wcd-playback-dai-link {
+		link-name = "WCD Playback";
+		cpu {
+			sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
+		};
+		codec {
+			sound-dai = <&wcd938x 0>, <&swr1 0>, <&rxmacro 0>;
+		};
+		platform {
+			sound-dai = <&q6routing>;
+		};
+	};
+
+	hdmi-playback-dai-link {
+		link-name = "HDMI Playback";
+		cpu {
+			sound-dai = <&q6afedai PRIMARY_MI2S_RX>;
+		};
+		codec {
+			sound-dai = <&hdmi_audio>;
+		};
+		platform {
+			sound-dai = <&q6routing>;
+		};
+	};
+
+	wcd-capture-dai-link {
+		link-name = "WCD Capture";
+		cpu {
+			sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
+		};
+		codec {
+			sound-dai = <&wcd938x 1>, <&swr2 0>, <&txmacro 0>;
+		};
+		platform {
+			sound-dai = <&q6routing>;
+		};
+	};
+
+};
+
+/* Primary MI2S uses SD0 and the board's MCLK pin. */
+&pri_mi2s_active {
+	/delete-node/ data1-pins;
+
+	mclk-pins {
+		pins = "gpio136";
+		function = "pri_mi2s";
+		drive-strength = <8>;
+		bias-disable;
+	};
+};
+
+/* DSI is enabled below with the board-specific HDMI bridge. */
+&mdss       { status = "disabled"; };
+&mdss_dsi0  { status = "disabled"; };
+&mdss_dp    { status = "disabled"; };
+
+/* Adreno 650 requires SQE, GMU and zap firmware. */
+&gmu {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+};
+&venus { status = "disabled"; };
+
+/* Drop the RB5 HDMI bridge and its board-specific wiring. */
+/delete-node/ &lt9611_codec;
+/delete-node/ &lt9611_1v2;
+/delete-node/ &lt9611_3v3;
+/delete-node/ &lt9611_irq_pin;
+/delete-node/ &lt9611_rst_pin;
+
+/ {
+	/delete-node/ hdmi-out;
+};
+
+/* Disable RB5-specific devices. */
+&spi0   { status = "disabled"; };   /* RB5 CAN controller */
+&i2c4   { status = "disabled"; };
+&i2c5   { status = "disabled"; };
+&i2c15  { status = "disabled"; };
+
+/* The debug USB connector operates in peripheral mode. */
+&usb_1_dwc3 {
+	dr_mode = "peripheral";
+	/delete-property/ usb-role-switch;
+};
+
+/* SE16 is the data UART; SE12 remains the kernel console. */
+&qupv3_id_2 {
+	uart16: serial@888000 {
+		compatible = "qcom,geni-uart";
+		reg = <0x0 0x00888000 0x0 0x4000>;
+		clock-names = "se";
+		clocks = <&gcc GCC_QUPV3_WRAP2_S2_CLK>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&qup_uart16_default>;
+		interrupts = <GIC_SPI 584 IRQ_TYPE_LEVEL_HIGH>;
+		power-domains = <&rpmhpd RPMHPD_CX>;
+		operating-points-v2 = <&qup_opp_table>;
+		interconnects = <&qup_virt MASTER_QUP_CORE_2 0 &qup_virt SLAVE_QUP_CORE_2 0>,
+				<&gem_noc MASTER_AMPSS_M0 0 &config_noc SLAVE_QUP_2 0>;
+		interconnect-names = "qup-core", "qup-config";
+		status = "okay";
+	};
+};
+
+/* SE16 shares the register range of the upstream i2c16 node. */
+&i2c16 {
+	status = "disabled";
+};
+
+&tlmm {
+	qup_uart16_default: qup-uart16-default-state {
+		pins = "gpio50", "gpio51";
+		function = "qup16";
+	};
+};
+
+/ {
+	aliases {
+		serial0 = &uart12;
+		serial2 = &uart16;
+	};
+};
+
+/* Supply the RAM layout explicitly for the OpenABL SD boot path. */
+/ {
+	memory@80000000 {
+		device_type = "memory";
+		/* Each range uses two address and two size cells. */
+		reg = <0x00 0x80000000 0x00 0x3B800000>,
+		      <0x00 0xC0000000 0x01 0xC0000000>;
+	};
+};
+
+/* The RTL8111H uses a single PCIe lane. */
+&pcie2 {
+	num-lanes = <1>;
+};
+
+/* Enable the GS865 display power rails. */
+&tlmm {
+	display-power-hog {
+		gpio-hog;
+		gpios = <61 GPIO_ACTIVE_HIGH>, <11 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "display-power";
+	};
+};
+
+/* Enable PCIe RC2 power and mux CLKREQ# for the Ethernet endpoint. */
+&tlmm {
+	pcie2_pwr_hog: pcie2-pwr-hog {
+		gpio-hog;
+		gpios = <7 GPIO_ACTIVE_HIGH>, <89 GPIO_ACTIVE_HIGH>, <111 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "pcie2-pwr";
+	};
+
+	pcie2_clkreq: pcie2-clkreq {
+		pins = "gpio86";
+		function = "pci_e2";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+};
+
+/* Match the board power configuration for PCIe RC1. */
+&tlmm {
+	pcie1_pwr_hog: pcie1-pwr-hog {
+		gpio-hog;
+		gpios = <48 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "pcie1-pwr";
+	};
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	status = "okay";
+
+	/* Expose the clock muxes and their DSI PHY PLL parents. */
+	clocks = <&dispcc DISP_CC_MDSS_BYTE0_CLK>,
+		 <&dispcc DISP_CC_MDSS_BYTE0_INTF_CLK>,
+		 <&dispcc DISP_CC_MDSS_PCLK0_CLK>,
+		 <&dispcc DISP_CC_MDSS_ESC0_CLK>,
+		 <&dispcc DISP_CC_MDSS_AHB_CLK>,
+		 <&gcc GCC_DISP_HF_AXI_CLK>,
+		 <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>,
+		 <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
+		 <&mdss_dsi0_phy 0>,
+		 <&mdss_dsi0_phy 1>;
+	clock-names = "byte",
+		      "byte_intf",
+		      "pixel",
+		      "core",
+		      "iface",
+		      "bus",
+		      "pix_mux",
+		      "byte_mux",
+		      "pll_byte",
+		      "pll_dsi";
+
+	ports {
+		port@1 {
+			endpoint {
+				remote-endpoint = <&gs865_dsi_in>;
+				data-lanes = <0 1 2 3>;
+			};
+		};
+	};
+
+	panel@0 {
+		compatible = "aidlux,gs865-dsi-panel";
+		reg = <0>;
+
+		port {
+			gs865_dsi_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};

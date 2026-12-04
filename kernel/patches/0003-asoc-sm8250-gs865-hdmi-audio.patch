@@ -1,0 +1,154 @@
+--- a/sound/soc/qcom/sm8250.c
++++ b/sound/soc/qcom/sm8250.c
+@@ -3,6 +3,7 @@
+ 
+ #include <dt-bindings/sound/qcom,q6afe.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <sound/soc.h>
+ #include <sound/soc-dapm.h>
+@@ -18,6 +19,8 @@
+ 
+ #define MI2S_BCLK_RATE		1536000
+ 
++#define GS865_HDMI_AUDIO_COMPATIBLE "aidlux,gs865-hdmi-audio"
++
+ struct sm8250_snd_data {
+ 	bool stream_prepared[AFE_PORT_MAX];
+ 	struct snd_soc_card *card;
+@@ -144,12 +147,62 @@
+ 	.prepare = sm8250_snd_prepare,
+ };
+ 
++/* The board routes the Q6 primary MI2S bus to its HDMI output circuit. */
++static int gs865_hdmi_i2s_startup(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	int ret;
++
++	ret = snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_I2S |
++				  SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_BP_FP);
++	if (ret)
++		return ret;
++
++	return snd_soc_dai_set_sysclk(cpu_dai, Q6AFE_LPASS_CLK_ID_PRI_MI2S_IBIT,
++				      MI2S_BCLK_RATE, SND_SOC_CLOCK_OUT);
++}
++
++static void gs865_hdmi_i2s_shutdown(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++
++	snd_soc_dai_set_sysclk(cpu_dai, Q6AFE_LPASS_CLK_ID_PRI_MI2S_IBIT,
++			       0, SND_SOC_CLOCK_OUT);
++}
++
++static int gs865_hdmi_i2s_fixup(struct snd_soc_pcm_runtime *rtd,
++			       struct snd_pcm_hw_params *params)
++{
++	sm8250_be_hw_params_fixup(rtd, params);
++	snd_mask_none(hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT));
++	params_set_format(params, SNDRV_PCM_FORMAT_S16_LE);
++	return 0;
++}
++
++static const struct snd_soc_ops gs865_hdmi_i2s_ops = {
++	.startup = gs865_hdmi_i2s_startup,
++	.shutdown = gs865_hdmi_i2s_shutdown,
++};
++
+ static void sm8250_add_be_ops(struct snd_soc_card *card)
+ {
+ 	struct snd_soc_dai_link *link;
+ 	int i;
+ 
+ 	for_each_card_prelinks(card, i, link) {
++		if (!link->no_pcm)
++			continue;
++		if (link->id == PRIMARY_MI2S_RX && link->num_codecs == 1 &&
++		    link->codecs[0].of_node &&
++		    of_device_is_compatible(link->codecs[0].of_node,
++					    GS865_HDMI_AUDIO_COMPATIBLE)) {
++			link->playback_only = 1;
++			link->be_hw_params_fixup = gs865_hdmi_i2s_fixup;
++			link->ops = &gs865_hdmi_i2s_ops;
++			continue;
++		}
+ 		if (link->no_pcm == 1) {
+ 			link->init = sm8250_snd_init;
+ 			link->exit = sm8250_snd_exit;
+@@ -207,7 +260,70 @@
+ 		.of_match_table = snd_sm8250_dt_match,
+ 	},
+ };
+-module_platform_driver(snd_sm8250_driver);
++/* The HDMI circuit accepts I2S without control transactions from this driver. */
++static const struct snd_soc_dapm_widget gs865_hdmi_widgets[] = {
++	SND_SOC_DAPM_OUTPUT("HDMI Out"),
++};
++
++static const struct snd_soc_dapm_route gs865_hdmi_routes[] = {
++	{ "HDMI Out", NULL, "HDMI I2S Playback" },
++};
++
++static const struct snd_soc_component_driver gs865_hdmi_component = {
++	.dapm_widgets = gs865_hdmi_widgets,
++	.num_dapm_widgets = ARRAY_SIZE(gs865_hdmi_widgets),
++	.dapm_routes = gs865_hdmi_routes,
++	.num_dapm_routes = ARRAY_SIZE(gs865_hdmi_routes),
++	.endianness = 1,
++};
++
++static struct snd_soc_dai_driver gs865_hdmi_dai = {
++	.name = "gs865-hdmi-i2s",
++	.playback = {
++		.stream_name = "HDMI I2S Playback",
++		.channels_min = 2,
++		.channels_max = 2,
++		.rates = SNDRV_PCM_RATE_48000,
++		.formats = SNDRV_PCM_FMTBIT_S16_LE,
++	},
++};
++
++static int gs865_hdmi_probe(struct platform_device *pdev)
++{
++	return devm_snd_soc_register_component(&pdev->dev, &gs865_hdmi_component,
++					      &gs865_hdmi_dai, 1);
++}
++
++static const struct of_device_id gs865_hdmi_of_match[] = {
++	{ .compatible = GS865_HDMI_AUDIO_COMPATIBLE },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, gs865_hdmi_of_match);
++
++static struct platform_driver gs865_hdmi_driver = {
++	.probe = gs865_hdmi_probe,
++	.driver = {
++		.name = "gs865-hdmi-audio",
++		.of_match_table = gs865_hdmi_of_match,
++	},
++};
++
++static struct platform_driver * const sm8250_drivers[] = {
++	&gs865_hdmi_driver,
++	&snd_sm8250_driver,
++};
++
++static int __init sm8250_driver_init(void)
++{
++	return platform_register_drivers(sm8250_drivers, ARRAY_SIZE(sm8250_drivers));
++}
++module_init(sm8250_driver_init);
++
++static void __exit sm8250_driver_exit(void)
++{
++	platform_unregister_drivers(sm8250_drivers, ARRAY_SIZE(sm8250_drivers));
++}
++module_exit(sm8250_driver_exit);
+ MODULE_AUTHOR("Srinivas Kandagatla <srinivas.kandagatla@linaro.org");
+ MODULE_DESCRIPTION("SM8250 ASoC Machine Driver");
+ MODULE_LICENSE("GPL");
