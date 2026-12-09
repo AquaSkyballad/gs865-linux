@@ -1,52 +1,47 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
- * Audio topology adapted from upstream sm8250-mtp.dts.
- * Copyright (c) 2020, The Linux Foundation. All rights reserved.
+ * AidBox GS865 (QCS8250 / kona-iot) board overrides.
+ * Appended after qrb5165-rb5.dts by scripts/build-kernel.sh.
  */
 #include <dt-bindings/gpio/gpio.h>
-/* GS865 board settings applied after the upstream QRB5165 RB5 DTS. */
 
 / {
 	model = "AidBox GS865 (QCS8250 / kona-iot)";
 	compatible = "aidlux,gs865", "qcom,qrb5165-rb5", "qcom,sm8250";
 
-	/* Qualcomm board identifiers for kona-iot. */
-	qcom,msm-id = <481 0x20001>;
-	qcom,board-id = <0x1001f 1>;
+	qcom,msm-id = <481 0x20001>;	/* kona-iot */
+	qcom,board-id = <0x1001f 1>;	/* HDK */
 
+	/* HDMI audio: a plain I2S link, no control channel (see patch 0003). */
 	hdmi_audio: hdmi-audio {
 		compatible = "aidlux,gs865-hdmi-audio";
 		#sound-dai-cells = <0>;
 	};
 
 	chosen {
+		/* console: SE12, the port the bootloader leaves initialised */
 		stdout-path = "serial0:115200n8";
+		/* keep the firmware's bootargs out of the way */
 		/delete-property/ bootargs;
 	};
 };
 
-/* LPASS audio clocks are provided by the ADSP firmware. */
+/* Audio DSPs and LPASS macros. The q6 AFE clock is needed before
+ * lpass-lpi pinctrl can probe. */
 &adsp  { status = "okay"; firmware-name = "qcom/sm8250/adsp.mbn"; };
 &cdsp  { status = "okay"; firmware-name = "qcom/sm8250/cdsp.mbn"; };
-
 &rxmacro  { status = "okay"; };
 &txmacro  { status = "okay"; };
 &wsamacro { status = "okay"; };
 &vamacro  { status = "okay"; };
-&q6afedai {
-	status = "okay";
-
-	dai@16 {
-		qcom,sd-lines = <0>;
-	};
-};
+&q6afedai { status = "okay"; };
 &q6asmdai { status = "okay"; };
 
-/* SoundWire controllers. */
 &swr0 { status = "okay"; };
 &swr1 {
 	status = "okay";
 
+	/* WCD9380 receive side */
 	wcd_rx: wcd9380-rx@0,4 {
 		compatible = "sdw20217010d00";
 		reg = <0 4>;
@@ -56,6 +51,7 @@
 &swr2 {
 	status = "okay";
 
+	/* WCD9380 transmit side */
 	wcd_tx: wcd9380-tx@0,3 {
 		compatible = "sdw20217010d00";
 		reg = <0 3>;
@@ -63,11 +59,10 @@
 	};
 };
 
-/* Match the board GPIO assignments for the inherited speaker nodes. */
+/* Speaker powerdown pins: gpio26 / gpio127 (RB5 uses different ones). */
 &left_spkr  { powerdown-gpios = <&tlmm 26  GPIO_ACTIVE_LOW>; };
 &right_spkr { powerdown-gpios = <&tlmm 127 GPIO_ACTIVE_LOW>; };
 
-/* WCD938x uses separate SoundWire devices for playback and capture. */
 &{/} {
 	wcd938x: audio-codec {
 		compatible = "qcom,wcd9380-codec";
@@ -94,7 +89,10 @@
 	};
 };
 
-/* Register audio APR services directly; this setup omits PDR recovery. */
+/* PDR notification for msm/adsp/audio_pd never arrives here, so services that
+ * declare qcom,protection-domain stay unregistered and q6core/q6afe never
+ * appear. Register them at probe time instead; the cost is that an ADSP crash
+ * no longer re-registers them automatically. */
 &adsp {
 	glink-edge {
 		apr {
@@ -106,17 +104,20 @@
 	};
 };
 
-/* Route the sound card through WCD938x instead of the RB5 audio links. */
+/* WCD9385 only: the board has no WSA881x amplifier, so the two RB5 dai-links
+ * that depend on it are removed and WCD playback/capture links take their
+ * place. */
 &sound {
 	status = "okay";
 	model = "GS865-WCD9385";
 
+	/* Mux the primary MI2S pads; without this the link is silent even
+	 * though the DSP accepts the stream. */
 	pinctrl-names = "default";
 	pinctrl-0 = <&pri_mi2s_active>;
 
 	audio-routing =
 		"MM_DL1", "MultiMedia1 Playback",
-		"MM_DL2", "MultiMedia2 Playback",
 		"MultiMedia3 Capture", "MM_UL3",
 		"IN1_HPHL", "HPHL_OUT",
 		"IN2_HPHR", "HPHR_OUT",
@@ -128,22 +129,10 @@
 		"TX SWR_ADC2", "ADC3_OUTPUT",
 		"TX SWR_ADC3", "ADC4_OUTPUT";
 
+	/* properties must precede the child nodes and delete directives */
 	/delete-node/ hdmi-dai-link;
 	/delete-node/ dma-dai-link;
 	/delete-node/ va-dai-link;
-
-	wcd-playback-dai-link {
-		link-name = "WCD Playback";
-		cpu {
-			sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
-		};
-		codec {
-			sound-dai = <&wcd938x 0>, <&swr1 0>, <&rxmacro 0>;
-		};
-		platform {
-			sound-dai = <&q6routing>;
-		};
-	};
 
 	hdmi-playback-dai-link {
 		link-name = "HDMI Playback";
@@ -152,6 +141,19 @@
 		};
 		codec {
 			sound-dai = <&hdmi_audio>;
+		};
+		platform {
+			sound-dai = <&q6routing>;
+		};
+	};
+
+	wcd-playback-dai-link {
+		link-name = "WCD Playback";
+		cpu {
+			sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
+		};
+		codec {
+			sound-dai = <&wcd938x 0>, <&swr1 0>, <&rxmacro 0>;
 		};
 		platform {
 			sound-dai = <&q6routing>;
@@ -170,60 +172,35 @@
 			sound-dai = <&q6routing>;
 		};
 	};
-
 };
 
-/* Primary MI2S uses SD0 and the board's MCLK pin. */
-&pri_mi2s_active {
-	/delete-node/ data1-pins;
+/* Display is a four-lane DSI link to the on-board bridge; both DSI and DP are
+ * configured further down. */
+&mdss_dp { status = "disabled"; };
 
-	mclk-pins {
-		pins = "gpio136";
-		function = "pri_mi2s";
-		drive-strength = <8>;
-		bias-disable;
-	};
-};
+/* GPU. Firmware: qcom/a650_sqe.fw, qcom/a650_gmu.bin, qcom/sm8250/a650_zap.mbn */
+&gmu { status = "okay"; };
+&gpu { status = "okay"; };
 
-/* DSI is enabled below with the board-specific HDMI bridge. */
-&mdss       { status = "disabled"; };
-&mdss_dsi0  { status = "disabled"; };
-&mdss_dp    { status = "disabled"; };
+/* Video: the same node is claimed by the Iris decoder driver. */
+&venus { status = "okay"; };
 
-/* Adreno 650 requires SQE, GMU and zap firmware. */
-&gmu {
-	status = "okay";
-};
-
-&gpu {
-	status = "okay";
-};
-&venus { status = "disabled"; };
-
-/* Drop the RB5 HDMI bridge and its board-specific wiring. */
-/delete-node/ &lt9611_codec;
-/delete-node/ &lt9611_1v2;
-/delete-node/ &lt9611_3v3;
-/delete-node/ &lt9611_irq_pin;
-/delete-node/ &lt9611_rst_pin;
-
-/ {
-	/delete-node/ hdmi-out;
-};
-
-/* Disable RB5-specific devices. */
-&spi0   { status = "disabled"; };   /* RB5 CAN controller */
+/* Peripherals that exist on RB5 but not here */
+&spi0   { status = "disabled"; };	/* RB5: MCP2518FD CAN */
 &i2c4   { status = "disabled"; };
 &i2c5   { status = "disabled"; };
 &i2c15  { status = "disabled"; };
 
-/* The debug USB connector operates in peripheral mode. */
+/* The gadget is always peripheral: Type-C role detection is not wired up, and
+ * the console depends on the gadget coming up unconditionally. */
 &usb_1_dwc3 {
 	dr_mode = "peripheral";
 	/delete-property/ usb-role-switch;
 };
 
-/* SE16 is the data UART; SE12 remains the kernel console. */
+/* SE16 @ 0x888000 (GPIO50 TX / GPIO51 RX), exposed as a normal UART on ttyHS.
+ * It must sit under qupv3_id_2 so the driver finds the GENI wrapper, and the
+ * slot shares its address with i2c16, which therefore has to stay disabled. */
 &qupv3_id_2 {
 	uart16: serial@888000 {
 		compatible = "qcom,geni-uart";
@@ -242,7 +219,6 @@
 	};
 };
 
-/* SE16 shares the register range of the upstream i2c16 node. */
 &i2c16 {
 	status = "disabled";
 };
@@ -256,37 +232,41 @@
 
 / {
 	aliases {
+		/* serial0 -> uart12 console (ttyMSM0), serial2 -> uart16 (ttyHS2),
+		 * serial1 stays uart6 for Bluetooth */
 		serial0 = &uart12;
 		serial2 = &uart16;
 	};
 };
 
-/* Supply the RAM layout explicitly for the OpenABL SD boot path. */
+/* The bootloader leaves memory@80000000 with size 0 when booting via the EFI
+ * stub, so the two RAM ranges must be given explicitly. */
 / {
 	memory@80000000 {
 		device_type = "memory";
-		/* Each range uses two address and two size cells. */
 		reg = <0x00 0x80000000 0x00 0x3B800000>,
 		      <0x00 0xC0000000 0x01 0xC0000000>;
 	};
 };
 
-/* The RTL8111H uses a single PCIe lane. */
+/* Link training fails with two lanes, the RC2 endpoint is x1. */
 &pcie2 {
 	num-lanes = <1>;
 };
 
-/* Enable the GS865 display power rails. */
+/* HDMI: DSI passes straight through to the bridge, which follows the incoming
+ * resolution. Power rails (gpio61 3V3, gpio11 1V2) are held on with hogs. */
 &tlmm {
-	display-power-hog {
+	lt9611_pwr_hog: lt9611-pwr-hog {
 		gpio-hog;
 		gpios = <61 GPIO_ACTIVE_HIGH>, <11 GPIO_ACTIVE_HIGH>;
 		output-high;
-		line-name = "display-power";
+		line-name = "lt9611-pwr";
 	};
 };
 
-/* Enable PCIe RC2 power and mux CLKREQ# for the Ethernet endpoint. */
+/* RC2 slot power: without these three lines held high the endpoint stays
+ * silent at DETECT_QUIET. gpio86 is CLKREQ#. */
 &tlmm {
 	pcie2_pwr_hog: pcie2-pwr-hog {
 		gpio-hog;
@@ -303,7 +283,7 @@
 	};
 };
 
-/* Match the board power configuration for PCIe RC1. */
+/* RC1 slot power (no endpoint populated, kept for parity) */
 &tlmm {
 	pcie1_pwr_hog: pcie1-pwr-hog {
 		gpio-hog;
@@ -320,7 +300,8 @@
 &mdss_dsi0 {
 	status = "okay";
 
-	/* Expose the clock muxes and their DSI PHY PLL parents. */
+	/* extra clocks: the muxes plus their DSI PHY PLL parents, which the
+	 * driver sets explicitly while powering up */
 	clocks = <&dispcc DISP_CC_MDSS_BYTE0_CLK>,
 		 <&dispcc DISP_CC_MDSS_BYTE0_INTF_CLK>,
 		 <&dispcc DISP_CC_MDSS_PCLK0_CLK>,
@@ -345,7 +326,7 @@
 	ports {
 		port@1 {
 			endpoint {
-				remote-endpoint = <&gs865_dsi_in>;
+				remote-endpoint = <&lt9611_panel_in>;
 				data-lanes = <0 1 2 3>;
 			};
 		};
@@ -356,7 +337,7 @@
 		reg = <0>;
 
 		port {
-			gs865_dsi_in: endpoint {
+			lt9611_panel_in: endpoint {
 				remote-endpoint = <&mdss_dsi0_out>;
 			};
 		};
