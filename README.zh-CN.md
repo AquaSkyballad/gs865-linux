@@ -4,7 +4,27 @@
 
 为 AidBox GS865 提供运行 Linux 所需的板级配置、内核补丁和构建工具。GS865 基于 Qualcomm QCS8250，配备 8 GB 内存和 128/256 GB UFS 存储。
 
-阿加犀官网文档见[此处](https://legacy.docs.aidlux.com/guide/hardware/ai-box/AidBox-GS865-manual)
+# ***在开始之前，你需要确保你的设备没有锁，因为本仓库的方案需要修改ABL/XBL，不仅仅要解 bootloader 锁。另外，Fanconn 的一些固件会启用熔断机制，这意味着你将无法修改设备！！！***
+
+## 其实也不一定叫 GS865
+
+这个设备又名 GT865L (Fanconn)、CTF865 (机器上面的贴纸)
+
+阿加犀官网文档见[此处](https://legacy.docs.aidlux.com/guide/hardware/ai-box/AidBox-GS865-manual)。官网配图对不上，这是因为阿加犀的这个型号对应两个机型，本仓库面向的是所谓“阉割版”。
+Fanconn官网文档见[此处](https://wiki.fanconn.com/docs/Industry-Solution-Boards/GT865-RB5/preface)。当然，这份文档对应的是“完整版”，本仓库面向的是 Fanconn 的 GT865L 。
+
+唯一准确的辨识方法是看主板上面的编号，应为`AJX_V1.2_20220312`
+
+*其实你也可以对照图片，但是这要等我写完这部分文档才会有图片*
+
+
+> *你可以在一些电子广告牌里面找到它们*
+
+
+
+## 快速开始
+
+见[上手步骤](docs/zh/getting-started.md)。
 
 ## 项目状态
 
@@ -13,27 +33,29 @@
 | Linux内核 | 状态 |
 | --- | --- |
 | 6.12 | 无支持计划 |
-| 7.2 | 目前测试的版本，EOL，未来可能留作救援启动用镜像，提供TF启动，但是不会有新功能支持 |
-| 下一个LTS | 计划迁移到下一个LTS内核，并作为主力维护对象 |
+| 7.2 | 目前最后验证过的版本，上游已 EOL；留作救援/研究镜像，不再加新功能 |
+| 7.3 | 当前上游 stable，下一步迁移目标 |
 
-> 目前使用Debian 12 作为roofs，但是计划迁移到Debian 13以获得更新的GPU/VPU驱动支持
+> 根文件系统已是 Debian 13，运行在内部 UFS 上；内核与 initramfs 从同一块 UFS 的 FAT 分区加载。
 
 ### 启动方式
 
 | Linux启动方式 | 状态 |
 | --- | --- |
-| 从 SD 卡启动（OpenABL） | 可启动 Liunx 7.2，安装流程整理中 |
-| 原生 UFS 启动（OpenABL） | 计划在下一个Linux LTS内核上开展，尚不可用 |
-| 原生 UFS 启动（厂商 ABL） | 暂无计划 |
+| 从 SD 卡启动(OpenABL) | Linux 7.2，可用 |
+| 原生 UFS 启动(OpenABL) | Linux 7.2，可用 |
+| 原生 UFS 启动(厂商 ABL) | 暂无计划 |
 
-> Debian arm64 已通过 OpenABL 从 SD 卡启动，从TF卡启动可保留原厂 Android。
+> 两条路线都在 ABL 里选择；如果你只选择SD启动即可保留原厂安卓。
 
 ### 功能支持
+
+详细状态、验证等级与已知限制见 [docs/zh/features.md](docs/zh/features.md)。
 
 | 功能 | 状态 |
 | --- | --- |
 | SoC 热管理 | 部分可用[^soc-them] |
-| HDMI 1080p 显示 | 可用 |
+| HDMI 显示 | 只在 1080p60 下验证过，其他预设未测 |
 | USB-A 主机接口[^hw-usb] | 可用 |
 | Adreno 650 GPU 加速 | 可用 |
 | Iris H.264/HEVC 硬解 | 可用，IRIS |
@@ -43,7 +65,6 @@
 | 3.5 mm 耳机播放 | 暂不可用，搁置[^audio] |
 | 3.5 mm 麦克风收音| 不可用，搁置[^audio] |
 | HDMI 立体声播放 | 可用 |
-| 麦克风采集 | 开发中 |
 | RS232 串口 | 可用，需补元件 |
 | RS485 串口 | 计划中，需补元件 |
 | I2C / GPIO / PWM 扩展[^hw-gpio] | 计划中 |
@@ -55,12 +76,13 @@
 [^soc-them]: 目前可读取温度，但是还没有完成频率联动功能
 [^audio]: 音频播放存在pop音和底噪问题；麦克风收音链路存在问题，无法工作
 
-## 使用和开发
+## 文档目录
 
 - [硬件概览：整机参数、对外接口与各模块文档](docs/zh/hardware/README.md)
 - [构建内核、模块、设备树和 initramfs](docs/zh/build.md)
 - [刷入OpenABL](docs/zh/flash-openABL.md)
 - [准备启动 SD 卡与外设固件](docs/zh/boot-from-sd.md)
+- [从内部 UFS 启动](docs/zh/boot-from-ufs.md)
 - [制作根文件系统镜像](docs/zh/rootfs.md)
 - 硬件概况与补元件指南: *待补充*
 

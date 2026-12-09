@@ -97,3 +97,49 @@ Once the check passes, copy `root.img` to the root of the SD card's second parti
 - **Do not grow then shrink**: size the image correctly from the start; if you must shrink, run `e2fsck -f` and then `resize2fs`, or expect trouble.
 - **A kernel change only replaces the module tree**: `root.img` itself does not need rebuilding, but remember to run `depmod`.
 - **Keep the old modules**: do not delete the previous version directory immediately; it lets you fall back together with the old `Image`.
+
+## Building or refreshing the internal UFS root
+
+Installing an internal root still needs a Debian booted from an SD card first; flashing it
+directly over fastboot may be explored later.
+
+The internal root is a plain Debian 13 install on the UFS, not a loop-mounted image.
+`rootfs/gs865-rootfs.sh` builds it or brings it up to date:
+
+```sh
+# refresh the running root: packages, board files, network configuration
+sudo rootfs/gs865-rootfs.sh --apply --stage packages,payload,net \
+     --wifi-ssid "<SSID>" --wifi-psk "<PSK>"
+
+# check what is missing
+sudo rootfs/gs865-rootfs.sh --apply --stage verify
+
+# build into a fresh partition
+sudo rootfs/gs865-rootfs.sh --target /dev/disk/by-partlabel/userdata --mkfs \
+     --stage bootstrap,packages,config,payload,net
+```
+
+### Which partition is the target
+
+Identify it by size and PARTLABEL, not by a partition number you remember:
+
+```sh
+lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL /dev/sda
+```
+
+On this board `userdata` is the only partition in the hundred-gigabyte range (it is
+`/dev/sda20` here, label `gs865-ufs`); that is where the internal root lives.
+Prefer the PARTLABEL path: numbers move when the GPT changes, partlabels do not.
+
+```sh
+findmnt -no SOURCE /          # SD boot gives /dev/loop0, UFS boot gives /dev/sdaN
+blkid /dev/disk/by-partlabel/userdata
+```
+
+The script refuses a whole disk, the running root, and anything smaller than 4 GiB.
+`--mkfs` still wipes the partition, so read the `lsblk` output once more before running it.
+
+`rootfs/payload/` contains text only (scripts, units, drop-ins); firmware is installed
+from `firmware-atheros` and `firmware-qcom-soc`, so the package stages need network access.
+
+The boot partition that carries kernel and initramfs for this root is described in [Boot from the internal UFS](boot-from-ufs.md).

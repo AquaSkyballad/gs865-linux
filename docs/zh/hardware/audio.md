@@ -6,8 +6,8 @@
 
 | 器件 | 说明 |
 | --- | --- |
-| 编解码器 | **WCD9385**（独立器件，位于模块外侧），复位 GPIO 32，1.8 V IO 供电取自 `vreg_s4a_1p8` |
-| SoundWire | 3 个 master：`swr0`（`0x3250000`，接 WSA 功放）、`swr1`（`0x3210000`，播放，WCD9380 RX `0,4`）、`swr2`（`0x3230000`，录音，WCD9380 TX `0,3`） |
+| 编解码器 | **WCD9385**(独立器件，位于模块外侧)，复位 GPIO 32，1.8 V IO 供电取自 `vreg_s4a_1p8` |
+| SoundWire | 3 个 master：`swr0`(`0x3250000`，接 WSA 功放)、`swr1`(`0x3210000`，播放，WCD9380 RX `0,4`)、`swr2`(`0x3230000`，录音，WCD9380 TX `0,3`) |
 | 宏单元 | LPASS 的 RX、TX、WSA、VA 四个宏单元由 ADSP 固件驱动 |
 | 麦克风偏置 | 4 路 MIC BIAS，1.8 V |
 
@@ -30,10 +30,10 @@ HDMI 口的声音不走单独的解码芯片，而是由 LPASS 的 **PRIMARY_MI2
 
 | 项目 | 值 |
 | --- | --- |
-| 通路 | LPASS MI2S（SD0，MCLK = GPIO 136）→ 桥接芯片 → HDMI |
-| 采样格式 | S16_LE、48 kHz、双声道（目前验证过的组合） |
-| 厂商设备树 | 另有 `qcom,msm-hdmi-dba-codec-rx` 节点（HDMI DBA codec），与 MI2S 通路并存 |
+| 通路 | LPASS MI2S(SD0，MCLK = GPIO 136)→ 桥接芯片 → HDMI |
+| 采样格式 | S16_LE、48 kHz、双声道(目前验证过的组合) |
+| 厂商设备树 | 另有 `qcom,msm-hdmi-dba-codec-rx` 节点(HDMI DBA codec)，与 MI2S 通路并存 |
 
 ## 待确认
 
-- 耳机口输出电平与是否支持阻抗检测（低阻耳机与大耳的音量差异）。
+- 耳机口输出电平与是否支持阻抗检测(低阻耳机与大耳的音量差异)。

@@ -1,10 +1,27 @@
-# Linux on AidBox GS865
+# AidBox GS865 Linux port
 
 [简体中文](README.zh-CN.md)
 
-Board configuration, kernel patches, and build tools for running Linux on the AidBox GS865. The GS865 is based on the Qualcomm QCS8250 and comes with 8 GB of RAM and 128 GB or 256 GB of UFS storage.
+Board configuration, kernel patches and build tooling needed to run Linux on the AidBox GS865. The GS865 is based on the Qualcomm QCS8250, with 8 GB of RAM and 128/256 GB of UFS storage.
 
-See the [official AidBox GS865 documentation](https://docs.aidlux.com/guide/hardware/ai-box/AidBox-GS865-manual).
+# ***Before you start, make sure your device is not locked: this project changes ABL/XBL, which takes more than an unlocked bootloader. Some Fanconn firmware enables fuses, and then you will not be able to modify the device at all!!!***
+
+## It is not always called GS865
+
+The device is also known as GT865L (Fanconn) and CTF865 (the sticker on the unit).
+
+Aidlux documentation is [here](https://legacy.docs.aidlux.com/guide/hardware/ai-box/AidBox-GS865-manual). The pictures there do not match: Aidlux sells two models under this name, and this repository targets the cut-down one.
+Fanconn documentation is [here](https://wiki.fanconn.com/docs/Industry-Solution-Boards/GT865-RB5/preface). That one describes the full version; this repository targets Fanconn's GT865L.
+
+The only reliable way to tell them apart is the number printed on the main board, which should be `AJX_V1.2_20220312`.
+
+*You can also compare the pictures, but that has to wait until this part of the documentation has images*
+
+> *You can find them in electronic advertising boards*
+
+## Quick start
+
+See [Getting started](docs/en/getting-started.md).
 
 ## Project status
 
@@ -13,27 +30,29 @@ See the [official AidBox GS865 documentation](https://docs.aidlux.com/guide/hard
 | Linux kernel | Status |
 | --- | --- |
 | 6.12 | No support planned |
-| 7.2 | Currently tested version, EOL. May be kept later as a rescue boot image on a TF card, with no new feature work |
-| Next LTS | Planned migration to the next LTS kernel, which will become the main maintained target |
+| 7.2 | Last version tested on this board; upstream EOL. Kept as a rescue/research image, no new feature work |
+| 7.3 | Current upstream stable, the next migration target |
 
-> Debian 12 is used as the root filesystem for now, with a planned move to Debian 13 for newer GPU/VPU driver support.
+> The root filesystem is Debian 13 running on the internal UFS; kernel and initramfs are loaded from a FAT partition on the same UFS.
 
 ### Boot options
 
 | Linux boot option | Status |
 | --- | --- |
-| SD card boot (OpenABL) | Boots Linux 7.2; installation instructions in progress |
-| Native UFS boot (OpenABL) | Planned for the next Linux LTS kernel; not yet supported |
+| SD card boot (OpenABL) | Linux 7.2, working |
+| Native UFS boot (OpenABL) | Linux 7.2, working |
 | Native UFS boot (vendor ABL) | Not planned |
 
-> Debian arm64 already boots from an SD card through OpenABL, and booting from the TF card keeps the original Android system intact.
+> Both routes are selected in ABL; choosing SD boot alone keeps the vendor Android in place.
 
 ### Feature support
+
+Detailed status, verification levels and known limits: [docs/en/features.md](docs/en/features.md).
 
 | Feature | Status |
 | --- | --- |
 | SoC thermal management | Partly working[^soc-them] |
-| HDMI 1080p display | Working |
+| HDMI display | Working at 1080p60 only; other presets untested |
 | USB-A host ports[^hw-usb] | Working |
 | Adreno 650 GPU acceleration | Working |
 | Iris H.264/HEVC hardware decoding | Working, via Iris |
@@ -43,7 +62,6 @@ See the [official AidBox GS865 documentation](https://docs.aidlux.com/guide/hard
 | 3.5 mm headphone playback | Not working for now; on hold[^audio] |
 | 3.5 mm microphone input | Not working; on hold[^audio] |
 | HDMI stereo playback | Working |
-| Microphone capture | In development |
 | RS232 serial | Working, missing parts must be added |
 | RS485 serial | Planned, missing parts must be added |
 | I2C / GPIO / PWM expansion[^hw-gpio] | Planned |
@@ -55,12 +73,13 @@ See the [official AidBox GS865 documentation](https://docs.aidlux.com/guide/hard
 [^soc-them]: Temperatures are readable, but the frequency-scaling linkage is not implemented yet.
 [^audio]: Playback has pop and background-noise issues; the microphone capture path is faulty and does not work.
 
-## Usage and development
+## Documentation
 
 - [Hardware overview: chassis, external ports, and per-module documents](docs/en/hardware/README.md)
 - [Build the kernel, modules, device tree, and initramfs](docs/en/build.md)
 - [Flash OpenABL](docs/en/flash-openABL.md)
 - [Prepare the SD card and install peripheral firmware](docs/en/boot-from-sd.md)
+- [Boot from the internal UFS](docs/en/boot-from-ufs.md)
 - [Build the root filesystem image](docs/en/rootfs.md)
 - Hardware overview and missing-parts guide: *to be added*
 

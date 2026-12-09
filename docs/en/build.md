@@ -2,11 +2,18 @@
 
 [简体中文](../zh/build.md)
 
-This step produces four things: the kernel `Image`, the device tree `gs865.dtb`, the initramfs `initrd.gz`, and the kernel module tree. Put them on an SD card and the device boots; the layout is in [Boot from an SD card](boot-from-sd.md).
+This produces four things: the kernel `Image`, the device tree `gs865.dtb`, the initramfs, and
+the kernel module tree. Both boot routes use the same kernel and device tree; they differ in
+the initramfs variant and in where the files end up:
+
+- SD card: [Boot from an SD card](boot-from-sd.md)
+- Internal UFS: [Boot from the internal UFS](boot-from-ufs.md)
 
 ## Set up the build host
 
-Build on Debian, Ubuntu or WSL. On WSL, keep both the source checkout and the build directory on the Linux filesystem (for example `~/`), not on a Windows mount such as `/mnt/c`: it is slow there and may fail on permissions or line endings.
+Build on Debian, Ubuntu or WSL. On WSL, keep the checkout and the build directory on the Linux
+filesystem (for example `~/`), not on a Windows mount such as `/mnt/c`: it is slow there and may
+fail on permissions or line endings.
 
 Install the tools:
 
@@ -17,27 +24,34 @@ sudo apt install git make gcc bc bison flex libssl-dev libelf-dev \
 
 A source tree plus its build output takes about 10 GB; leave more room than that.
 
-## Get the upstream source
-
-The build script does not use a working tree: it runs `git archive` on the commit named in [`kernel/base-commit`](../../kernel/base-commit). So you need a Linux repository that contains that commit:
-
-```sh
-git clone --depth 1 --branch v7.2 https://github.com/torvalds/linux.git ../linux-7.2
-```
-
-Pick a tag or branch that contains the commit `kernel/base-commit` names. When the repository moves to a new kernel baseline, both have to change together.
-
 ## Build the kernel, device tree and modules
 
-Run this from the root of the repository. The second argument is a build directory that **must not exist yet** (the script refuses to overwrite one, so retries never scramble an earlier set of artifacts):
+Run this from the root of the repository. Without arguments the script keeps everything inside
+the repository: the upstream clone goes to `build/upstream-linux` (created on the first run) and
+the build to `build/kernel`. The clone is shallow — it takes the tag in
+[`kernel/base-tag`](../../kernel/base-tag) at depth 1, which is enough for `git archive` and avoids
+downloading the whole history. The build directory **must not exist yet** — the script refuses to
+overwrite one, so retries never scramble an earlier set of artifacts.
 
 ```sh
-./scripts/build-kernel.sh ../linux-7.2 ../gs865-build
+./scripts/build-kernel.sh
 ```
+
+The paths are fixed; the script takes no positional arguments. To keep them elsewhere (another
+disk, for instance), replace the path with a symlink and the script will follow it:
+
+```sh
+mkdir -p /any/path/kernel
+mv build/kernel/linux /any/path/kernel/        # or start empty
+rm -rf build/kernel && ln -s /any/path/kernel build/kernel
+```
+
+The same applies to `build/upstream-linux`. A linked clone must already exist and contain the
+commit named in [`kernel/base-commit`](../../kernel/base-commit).
 
 The script:
 
-1. exports the commit in `kernel/base-commit` into `../gs865-build/linux`, leaving your clone untouched;
+1. exports the commit in `kernel/base-commit` into `build/kernel/linux`, leaving the clone untouched;
 2. applies the display and audio patches in [`kernel/patches/series`](../../kernel/patches/series) order;
 3. starts from the arm64 defconfig, merges [`kernel/config/base.config`](../../kernel/config/base.config) and [`kernel/config/drivers.config`](../../kernel/config/drivers.config), and checks every requested option really took effect;
 4. builds `gs865.dtb` from the upstream QRB5165 RB5 device tree plus [`board/gs865.dtsi`](../../board/gs865.dtsi);
@@ -46,37 +60,96 @@ The script:
 `JOBS` sets the parallel job count and `CROSS_COMPILE` defaults to `aarch64-linux-gnu-`:
 
 ```sh
-JOBS=8 CROSS_COMPILE=aarch64-linux-gnu- ./scripts/build-kernel.sh ../linux-7.2 ../gs865-build
+JOBS=8 CROSS_COMPILE=aarch64-linux-gnu- ./scripts/build-kernel.sh
 ```
 
-The kernel version comes from the `LOCALVERSION=-gs865` the script passes, with `CONFIG_LOCALVERSION_AUTO` off, so it reads `<upstream version>-gs865` (the current v7.2 baseline gives `7.2.0-gs865`) and never carries a build timestamp, a `git` hash or a feature suffix. A new kernel version changes the name by itself; the script does not need editing.
+The kernel version comes from the `LOCALVERSION=-gs865` the script passes, with
+`CONFIG_LOCALVERSION_AUTO` off, so it reads `<upstream version>-gs865` (the current v7.2
+baseline gives `7.2.0-gs865`) and never carries a build timestamp, a `git` hash or a feature
+suffix. A new kernel version changes the name by itself; the script does not need editing.
 
-HDMI output uses preset timings over four DSI lanes and defaults to 1080p60; 720p60 and 1080p60 have produced a picture. DRM mode switching is verified for 1440p30, 1440p59.95 and UHD 4K30, with acceptance on the display side still to do; the UHD 4K60 timing is in the preset table but the current DSI clock table filters it out. The build leaves the RB5 LT9611UXC driver disabled.
+### Incremental builds
+
+A clean build always exports the pinned commit, applies the patches and merges the
+configuration, so it costs a full compile. While iterating on files that already exist in
+`build/kernel/linux`:
+
+```sh
+./scripts/build-kernel.sh --incremental
+```
+
+This reuses the sources, `.config` and object files as they are and only runs `make`. Patches
+and edits under `kernel/config/` are **not** re-applied — those need a clean build. An
+interrupted build is continued the same way.
+
+### Clean and start over
+
+After editing `kernel/patches/` or `kernel/config/` the export, patch and config merge have
+to run again, but the kernel sources do not have to be downloaded a second time:
+
+```sh
+./scripts/build-kernel.sh --rebuild   # remove the build directory, then build again
+./scripts/build-kernel.sh --clean     # remove the build directory only (manual use)
+./scripts/build-kernel.sh --clean-all # also remove the upstream clone; next build re-clones
+```
+
+`build/kernel` (exported sources, objects and artifacts) and `build/upstream-linux` are fixed
+paths. Keeping the clone is worth it because re-cloning means downloading the shallow kernel
+tree again. When either path is a symlink, `--clean` removes what it points at and the dangling
+link as well.
 
 ## Build the initramfs
 
-You need a **statically linked arm64 BusyBox**. Debian's `busybox-static` package provides one:
+A **statically linked arm64 BusyBox** is needed either way. Debian's `busybox-static` package
+provides one:
 
 ```sh
-apt download busybox-static:arm64
-dpkg-deb -x busybox-static_*_arm64.deb /tmp/busybox-arm64
-./scripts/build-initramfs.sh /tmp/busybox-arm64/usr/bin/busybox ../gs865-build/artifacts/initrd.gz
+mkdir -p build
+( cd build && apt download busybox-static:arm64 )
+dpkg-deb -x build/busybox-static_*_arm64.deb build/busybox-arm64
+cp build/busybox-arm64/usr/bin/busybox build/busybox-aarch64
 ```
 
-`apt download` needs `sudo dpkg --add-architecture arm64 && sudo apt update` first; alternatively download the same `.deb` from any Debian mirror and unpack it. The script packages BusyBox together with [`boot/init`](../../boot/init) into `initrd.gz`.
+`apt download` needs `sudo dpkg --add-architecture arm64 && sudo apt update` first; alternatively
+download the same `.deb` from any Debian mirror and unpack it.
 
-## Artifacts and where they go
+Then pick the init for the route:
 
-Everything lands in `../gs865-build/artifacts/`:
+```
+initramfs
+├── SD route   ./scripts/build-initramfs.sh -i init-sd         -> build/initrd-init-sd.gz
+│              uses boot/init-sd: waits for the card, mounts root.img
+└── UFS route  ./scripts/build-initramfs.sh -i init-ufs        -> build/initrd-init-ufs.gz
+               uses boot/init-ufs: mounts the UFS root by PARTUUID
+```
 
-| Artifact | Goes to |
-| --- | --- |
-| `Image` | Root of the SD card's boot partition |
-| `gs865.dtb` | Same |
-| `initrd.gz` | Same |
-| `modules/lib/modules/<kernel version>/` | `/lib/modules/` on the root filesystem |
+The two images differ only in that init; neither falls back to the other medium.
 
-`Image` and its modules must come from the same build: if the versions disagree, the drivers shipped as modules (display, audio, network) go missing after boot.
+- paths are fixed (`build/busybox-aarch64`, `build/initrd-<init>.gz`); use a symlink to move them;
+- an existing artifact is **not** replaced unless `-f` is given;
+- two builds from the same inputs are byte-identical (timestamps are normalised);
+- the UFS route takes the root PARTUUID from `boot/init-ufs`; for a different unit:
+  `GS865_ROOT_PARTUUID=$(blkid -s PARTUUID -o value /dev/disk/by-partlabel/userdata) ./scripts/build-initramfs.sh -i init-ufs -f`
+
+## Where the artifacts go
+
+```
+build/kernel/artifacts/
+├── Image
+├── gs865.dtb
+└── modules/lib/modules/<kernel version>/
+build/
+├── initrd-init-sd.gz
+└── initrd-init-ufs.gz
+```
+
+| Route | Boot partition gets | Root filesystem gets |
+| --- | --- | --- |
+| SD card | `Image`, `gs865.dtb`, `initrd-init-sd.gz` renamed to `initrd.gz` | `modules/lib/modules/<version>/` |
+| Internal UFS | `Image`, `gs865.dtb`, `initrd-init-ufs.gz` renamed to `initrd.gz` | `modules/lib/modules/<version>/` |
+
+`Image` and its modules must come from the same build: if the versions disagree, the drivers
+shipped as modules (display, audio, network) go missing after boot.
 
 ## Common problems
 
