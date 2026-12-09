@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# GS865 initramfs init (UFS route)
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+if [ -c /dev/console ]; then
+    exec </dev/console >/dev/console 2>&1
+fi
+
+say() { echo "GS865 init (UFS): $*"; }
+fail() { say "$*"; exec sh; }
+
+# PARTUUID of the root partition. The value committed here belongs to the
+# reference unit; build-initramfs.sh -i init-ufs replaces it from
+# GS865_ROOT_PARTUUID when that variable is set.
+UFS_UUID=5b96fcf7-e1b0-498a-4817-e2213aec5beb
+mkdir -p /newroot
+
+# The UFS controller probes asynchronously; wait for the partition by PARTUUID.
+ufs_dev=
+i=0
+while [ "$i" -lt 40 ]; do
+    if [ -z "$ufs_dev" ]; then
+        for u in /sys/class/block/*/uevent; do
+            if grep -q "PARTUUID=$UFS_UUID" "$u" 2>/dev/null; then
+                ufs_dev=/dev/$(basename "$(dirname "$u")")
+                break
+            fi
+        done
+    fi
+    [ -n "$ufs_dev" ] && [ -b "$ufs_dev" ] && break
+    sleep 0.5
+    i=$((i + 1))
+done
+say "ufs device: ${ufs_dev:-none}"
+[ -n "$ufs_dev" ] || fail "UFS root partition (PARTUUID=$UFS_UUID) not found"
+
+n=0
+while [ "$n" -lt 3 ]; do
+    mount -t ext4 -o rw,noatime "$ufs_dev" /newroot && break
+    n=$((n + 1))
+    say "mount attempt $n failed"
+    sleep 1
+done
+mountpoint -q /newroot || fail "cannot mount the UFS root"
+[ -x /newroot/sbin/init ] || fail "UFS root has no /sbin/init"
+
+mkdir -p /newroot/dev /newroot/proc /newroot/sys
+mount --move /dev /newroot/dev || fail "cannot move /dev"
+mount --move /proc /newroot/proc || fail "cannot move /proc"
+mount --move /sys /newroot/sys || fail "cannot move /sys"
+say "root: UFS ($ufs_dev)"
+exec switch_root /newroot /sbin/init

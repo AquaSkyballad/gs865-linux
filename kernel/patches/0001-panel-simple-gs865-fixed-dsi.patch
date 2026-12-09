@@ -1,37 +1,16 @@
 Subject: [PATCH] drm/panel: add preset modes for GS865 HDMI output
 
 Describe the GS865 display as a four-lane DSI endpoint with preset timings.
-Keep 1080p60 preferred and add 720p60, 1440p30/60 and UHD 4K30/60.
-MSM DSI mode validation still enforces the link clock limits.
+Keep 1080p60 preferred; the table carries the full set tested on the board
+(1080p60/90/120, 720p60, 1440p30/60/90/120, UHD 4K30/60). No EDID is used.
 
 License: the permissive notice in upstream panel-simple.c.
-/*
- * Copyright (C) 2013, NVIDIA Corporation.  All rights reserved.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sub license,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice (including the
- * next paragraph) shall be included in all copies or substantial portions
- * of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
- * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
- * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
- * DEALINGS IN THE SOFTWARE.
- */
 
 diff --git a/drivers/gpu/drm/panel/panel-simple.c b/drivers/gpu/drm/panel/panel-simple.c
+index c09bf3d..31a8e2a 100644
 --- a/drivers/gpu/drm/panel/panel-simple.c
 +++ b/drivers/gpu/drm/panel/panel-simple.c
-@@ -5306,8 +5306,53 @@
+@@ -6472,8 +6472,67 @@ static const struct panel_desc_dsi tsd_tst070wsbe_196c = {
  	.lanes = 4,
  };
  
@@ -41,6 +20,13 @@ diff --git a/drivers/gpu/drm/panel/panel-simple.c b/drivers/gpu/drm/panel/panel-
 +	{ DRM_MODE("1920x1080", DRM_MODE_TYPE_PREFERRED, 148500,
 +		   1920, 2008, 2052, 2200, 0, 1080, 1084, 1089, 1125, 0,
 +		   DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC) },
++	/* Fixed high-refresh presets; no EDID negotiation on this board. */
++	{ DRM_MODE("1920x1080", 0, 222750,
++		   1920, 2008, 2052, 2200, 0, 1080, 1084, 1089, 1125, 0,
++		   DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC) },
++	{ DRM_MODE("1920x1080", 0, 297000,
++		   1920, 2008, 2052, 2200, 0, 1080, 1084, 1089, 1125, 0,
++		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC) },
 +	/* CTA-861 720p60. */
 +	{ DRM_MODE("1280x720", 0, 74250,
 +		   1280, 1390, 1430, 1650, 0, 720, 725, 730, 750, 0,
@@ -51,6 +37,13 @@ diff --git a/drivers/gpu/drm/panel/panel-simple.c b/drivers/gpu/drm/panel/panel-
 +		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NVSYNC) },
 +	{ DRM_MODE("2560x1440", 0, 120850,
 +		   2560, 2608, 2640, 2720, 0, 1440, 1443, 1448, 1481, 0,
++		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NVSYNC) },
++	/* 1440p90 CVT-RB and 1440p120 RB2 (normal 460 us vblank). */
++	{ DRM_MODE("2560x1440", 0, 367750,
++		   2560, 2608, 2640, 2720, 0, 1440, 1443, 1448, 1503, 0,
++		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NVSYNC) },
++	{ DRM_MODE("2560x1440", 0, 483120,
++		   2560, 2568, 2600, 2640, 0, 1440, 1441, 1446, 1525, 0,
 +		   DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NVSYNC) },
 +	/* CTA-861 UHD 4K30/60. */
 +	{ DRM_MODE("3840x2160", 0, 297000,

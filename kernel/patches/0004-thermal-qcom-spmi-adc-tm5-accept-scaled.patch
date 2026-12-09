@@ -1,0 +1,20 @@
+Subject: [PATCH] thermal: qcom-spmi-adc-tm5: accept scaled IIO reads
+
+On the GS865 the TM5 channel reports a scaled value (IIO_VAL_INT_PLUS_MICRO),
+so the strict IIO_VAL_INT check makes the thermal zone fail to register.
+Accept any non-negative read result.
+
+diff --git a/drivers/thermal/qcom/qcom-spmi-adc-tm5.c b/drivers/thermal/qcom/qcom-spmi-adc-tm5.c
+index d7f2e6c..d1b0867 100644
+--- a/drivers/thermal/qcom/qcom-spmi-adc-tm5.c
++++ b/drivers/thermal/qcom/qcom-spmi-adc-tm5.c
+@@ -369,9 +369,6 @@ static int adc_tm5_get_temp(struct thermal_zone_device *tz, int *temp)
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	if (ret != IIO_VAL_INT)
+-		return -EINVAL;
+-
+ 	return 0;
+ }
+ 

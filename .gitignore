@@ -4,9 +4,14 @@
 /build/
 /out/
 /dist/
+*.deb
 
 # Editor and Python cache files
 .vscode/
 .idea/
 __pycache__/
 *.py[cod]
+
+# Local experiments (middleware); only merged results belong in the tree
+/local/
+/board/*.local.*
