@@ -1,0 +1,15 @@
+#!/bin/sh
+# gs865: restore serial-getty@ttyHS2 baud. Skip if /run/gs865-baud-ok exists.
+D=/etc/systemd/system/serial-getty@ttyHS2.service.d
+B=/root/baud-backup
+if [ -f /run/gs865-baud-ok ]; then logger -t gs865-baud "marker ok, skip"; exit 0; fi
+mkdir -p "$D"
+if [ -f "$B/autologin.conf" ]; then
+  cp -f "$B/autologin.conf" "$D/autologin.conf"
+else
+  printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin root 115200 %%I $TERM\n' > "$D/autologin.conf"
+fi
+systemctl daemon-reload
+systemctl reset-failed serial-getty@ttyHS2 serial-getty@ttyMSM0 2>/dev/null
+systemctl restart serial-getty@ttyHS2
+logger -t gs865-baud "ROLLED BACK to 115200"

@@ -1,0 +1,16 @@
+[Unit]
+Description=GS865 keep the onboard controller pairable so LinkKeys persist
+After=bluetooth.service
+Wants=bluetooth.service
+# btmgmt bondable on hangs without a terminal, so go through bluetoothctl/D-Bus.
+# Without a bondable controller a pairing only yields an in-memory key
+# (Paired: yes / Bonded: no) and is lost on reboot.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'sleep 2; timeout 15 bluetoothctl --timeout 5 pairable on'
+TimeoutStartSec=40s
+
+[Install]
+WantedBy=multi-user.target

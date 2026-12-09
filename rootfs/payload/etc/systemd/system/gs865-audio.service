@@ -1,0 +1,12 @@
+[Unit]
+Description=GS865 audio routing (WCD9385 headphone playback)
+After=alsa-restore.service sound.target
+Wants=sound.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/local/bin/gs865-audio.sh
+
+[Install]
+WantedBy=multi-user.target

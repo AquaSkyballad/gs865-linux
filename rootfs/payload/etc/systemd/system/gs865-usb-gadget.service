@@ -1,0 +1,12 @@
+[Unit]
+Description=GS865 USB CDC-ACM gadget (ttyGS0)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/bin/sh -c 'for i in $(seq 30); do [ -e /sys/class/udc/a600000.usb ] && exit 0; sleep 0.5; done; exit 1'
+ExecStart=/usr/local/sbin/gs865-usb-gadget
+
+[Install]
+WantedBy=multi-user.target

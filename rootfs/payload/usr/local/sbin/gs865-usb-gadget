@@ -1,0 +1,49 @@
+#!/bin/sh
+# Expose dwc3 as a USB CDC-ACM serial console via configfs and attach an
+# auto-login getty to it. Started by gs865-usb-gadget.service.
+# Requires CONFIG_USB_CONFIGFS=y and CONFIG_PHY_QCOM_QMP_USB=y in the kernel.
+set -e
+
+mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
+G=/sys/kernel/config/usb_gadget/gs865
+
+echo "== UDC list =="
+ls /sys/class/udc 2>/dev/null || true
+UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
+if [ -z "$UDC" ]; then
+  echo "!! no UDC: dwc3 did not probe, check dmesg | grep -i dwc3" >&2
+  exit 1
+fi
+
+if [ -d "$G" ]; then
+  echo "" > "$G/UDC" 2>/dev/null || true
+else
+  mkdir -p "$G"
+fi
+cd "$G"
+echo 0x1d6b > idVendor
+echo 0x0104 > idProduct
+echo 0x0100 > bcdDevice
+echo 0x0200 > bcdUSB
+mkdir -p strings/0x409
+echo "AidBox"   > strings/0x409/manufacturer
+echo "GS865 ACM" > strings/0x409/product
+echo "gs865-0001" > strings/0x409/serialnumber
+mkdir -p configs/c.1/strings/0x409
+echo "ACM" > configs/c.1/strings/0x409/configuration
+mkdir -p functions/acm.usb0
+[ -e configs/c.1/acm.usb0 ] || ln -s functions/acm.usb0 configs/c.1/
+echo "$UDC" > UDC
+echo "== bound UDC=$UDC =="
+sleep 1
+ls -l /dev/ttyGS* 2>/dev/null || echo "(no /dev/ttyGS* yet)"
+
+# auto-login getty on ttyGS0, installed as a persistent drop-in
+D=/etc/systemd/system/serial-getty@ttyGS0.service.d
+mkdir -p "$D"
+printf "[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin root 115200 %%I \$TERM\n" > "$D/autologin.conf"
+systemctl daemon-reload
+systemctl restart serial-getty@ttyGS0 || true
+sleep 1
+systemctl --no-pager --lines=0 status serial-getty@ttyGS0 | head -3 || true
+echo "== done: a new COM port appears on the host; press Enter for a root shell =="

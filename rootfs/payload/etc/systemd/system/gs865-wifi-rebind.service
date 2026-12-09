@@ -1,0 +1,13 @@
+[Unit]
+Description=Rebind ath11k_pci once the real root is mounted
+After=local-fs.target
+Before=wpa_supplicant@wlp1s0.service
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'if [ ! -e /sys/bus/pci/devices/0000:01:00.0/driver ]; then echo 0000:01:00.0 > /sys/bus/pci/drivers/ath11k_pci/bind || true; sleep 3; fi'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

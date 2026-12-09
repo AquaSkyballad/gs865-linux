@@ -1,0 +1,150 @@
+#!/usr/bin/python3
+"""Load the GS865's board address into its Qualcomm HCI controller."""
+import os
+from pathlib import Path
+import pty
+import re
+import subprocess
+import sys
+import time
+
+PERSIST = Path('/dev/disk/by-partuuid/42987166-cc94-b177-9499-9ba683ceeefc')
+HCI_SYSFS = Path('/sys/class/bluetooth')
+DRIVER = Path('/sys/bus/serial/drivers/hci_uart_qca')
+BTMGMT = '/usr/bin/btmgmt'
+ADDR = re.compile(r'(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}')
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def run(*args, limit=4):
+    return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=limit, check=False,
+                          env={**os.environ, 'LC_ALL': 'C', 'TERM': 'dumb'})
+
+
+def parse_mac(data):
+    value = data.decode('ascii').rstrip('\r\n')
+    if not ADDR.fullmatch(value):
+        raise ValueError('invalid persist /quec_bt_mac format')
+    octets = bytes.fromhex(value.replace(':', ''))
+    if octets == bytes(6) or octets[0] & 1:
+        raise ValueError('invalid unicast Bluetooth address')
+    return value.upper()
+
+
+def choose_hci():
+    result = []
+    for node in HCI_SYSFS.glob('hci[0-9]*'):
+        if not re.fullmatch(r'hci\d+', node.name):
+            continue
+        try:
+            dev = (node / 'device').resolve(strict=True)
+            driver = (dev / 'driver').resolve(strict=True)
+        except FileNotFoundError:
+            continue
+        if '998000.serial' in dev.parts and driver == DRIVER:
+            result.append(int(node.name[3:]))
+    if len(result) > 1:
+        raise RuntimeError('more than one onboard QCA HCI controller')
+    return result[0] if result else None
+
+
+def current_address(info):
+    m = re.search(r'^\s*addr (' + ADDR.pattern + r')\s', info, re.M)
+    return m[1].upper() if m else None
+
+
+def needs_public_address(config, index):
+    block = re.search(r'^hci' + str(index) + r':\s+Unconfigured controller[^\n]*\n'
+                      r'((?:[ \t]+[^\n]*\n?)*)', config, re.M)
+    if not block:
+        return False
+    missing = re.search(r'^\s*missing options:\s*(.*)$', block[1], re.M)
+    return bool(missing and missing[1].split() == ['public-address'])
+
+
+def mgmt(*args, limit=4):
+    # BlueZ 5.66's btmgmt exits before processing the command on stdin EOF.
+    # Keep a private PTY open for stdin; capture just the command's output.
+    master, slave = pty.openpty()
+    try:
+        proc = subprocess.run((BTMGMT, '--timeout', '2', *args), stdin=slave,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              timeout=limit, check=False,
+                              env={**os.environ, 'LC_ALL': 'C', 'TERM': 'dumb'})
+        return proc.stdout.decode('ascii', 'replace')
+    finally:
+        os.close(slave)
+        os.close(master)
+
+
+def main():
+    model = Path('/sys/firmware/devicetree/base/model').read_bytes().rstrip(b'\0')
+    if not model.startswith(b'AidBox GS865 '):
+        raise RuntimeError('unexpected model')
+    end = time.monotonic() + 12
+    while True:
+        idx = choose_hci()
+        if idx is not None and PERSIST.is_block_device():
+            break
+        if time.monotonic() >= end:
+            raise RuntimeError('onboard QCA HCI or UFS persist not ready')
+        time.sleep(.2)
+    part = PERSIST.resolve(strict=True)
+    sys_block = (Path('/sys/class/block') / part.name).resolve(strict=True)
+    block_info = run('/usr/bin/lsblk', '-dn', '-o', 'PARTLABEL,FSTYPE', str(part))
+    if ('1d84000.ufshc' not in sys_block.parts or block_info.returncode
+            or block_info.stdout.split() != [b'persist', b'ext4']):
+        raise RuntimeError('unexpected UFS partition identity')
+    # debugfs defaults to read-only; do not mount or replay the ext4 journal.
+    with subprocess.Popen(['/usr/sbin/debugfs', '-R', 'cat /quec_bt_mac', str(part)],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as proc:
+        try:
+            raw, _ = proc.communicate(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
+        if proc.returncode:
+            raise RuntimeError('cannot read persist /quec_bt_mac')
+    want = parse_mac(raw)
+    opts = ('--index', str(idx))
+    # A sysfs HCI node can appear before firmware initialization finishes.
+    deadline = time.monotonic() + 18
+    while True:
+        actual = current_address(mgmt(*opts, 'info'))
+        if actual == want:
+            log(f'hci{idx}: persist Bluetooth address already set ({actual})')
+            return
+        if actual is not None:
+            raise RuntimeError(f'hci{idx} already configured as {actual}; refusing to overwrite')
+        if needs_public_address(mgmt('config'), idx):
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f'hci{idx} never became ready for public-address setup')
+        time.sleep(.25)
+    if choose_hci() != idx:
+        raise RuntimeError('onboard HCI changed during initialization')
+    result = mgmt(*opts, 'public-addr', want)
+    deadline = time.monotonic() + 8
+    while choose_hci() == idx:
+        actual = current_address(mgmt(*opts, 'info'))
+        if actual == want:
+            log(f'hci{idx}: set Bluetooth address {want} from UFS persist (readback matched)')
+            return
+        if actual is not None or time.monotonic() >= deadline:
+            break
+        time.sleep(.25)
+    raise RuntimeError(f'hci{idx}: public-address readback mismatch; {result.strip()}')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as exc:
+        print(f'GS865 Bluetooth address setup: {exc}', file=sys.stderr, flush=True)
+        sys.exit(1)

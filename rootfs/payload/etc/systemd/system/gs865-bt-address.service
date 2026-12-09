@@ -1,0 +1,13 @@
+[Unit]
+Description=Initialize the GS865 onboard Bluetooth address from UFS persist
+After=systemd-udevd.service
+Before=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gs865-bt-address
+TimeoutStartSec=55s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
