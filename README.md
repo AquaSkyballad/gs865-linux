@@ -81,6 +81,7 @@ Detailed status, verification levels and known limits: [docs/en/features.md](doc
 - [Prepare the SD card and install peripheral firmware](docs/en/boot-from-sd.md)
 - [Boot from the internal UFS](docs/en/boot-from-ufs.md)
 - [Build the root filesystem image](docs/en/rootfs.md)
+- [Partition table and rebuild tool](docs/en/hardware/partitions.md) (experimental)
 - Hardware overview and missing-parts guide: *to be added*
 
 ## Licensing

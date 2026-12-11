@@ -84,6 +84,7 @@ Fanconn官网文档见[此处](https://wiki.fanconn.com/docs/Industry-Solution-B
 - [准备启动 SD 卡与外设固件](docs/zh/boot-from-sd.md)
 - [从内部 UFS 启动](docs/zh/boot-from-ufs.md)
 - [制作根文件系统镜像](docs/zh/rootfs.md)
+- [分区表与重建工具](docs/zh/hardware/partitions.md)（实验性）
 - 硬件概况与补元件指南: *待补充*
 
 

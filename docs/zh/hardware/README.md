@@ -47,6 +47,7 @@
 | [音频](audio.md) | WCD9385、SoundWire、WSA881x 功放、3.5 mm、HDMI 音频 |
 | [网络](network.md) | QCA6391(Wi-Fi 6 + BT 5.1)、RTL8111H、天线、SIM |
 | [USB](usb.md) | dwc3 控制器、GL3523 Hub、Type-C OTG、5 V 供电 |
+| [分区表](partitions.md) | 6 个 LUN、97 个分区的类型 GUID、位置与重建工具（实验性） |
 | [存储](storage.md) | UFS 3.1、microSD、槽位与分区概览 |
 | [串口](serial.md) | RS232、RS485、调试 UART 与电平 |
 | [扩展 IO](expansion-io.md) | I2C / GPIO / PWM |

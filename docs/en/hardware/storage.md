@@ -24,6 +24,9 @@ The vendor manual and some marketing material disagree on capacity and standard 
 
 ## About the partition table
 
+The full 97-partition layout, type GUIDs and the rebuild tool are on the
+[partition table](partitions.md) page.
+
 The partition layout is part of the device firmware (bootloader, A/B slots, `misc`, `persist`, `modem`, `bluetooth`, and so on). **Always back up before flashing any partition.**
 
 The `persist` partition holds wireless calibration data and MAC-related originals that cannot be regenerated once lost.

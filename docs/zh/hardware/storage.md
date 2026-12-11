@@ -24,6 +24,8 @@
 
 ## 关于分区表
 
+完整的 97 个分区、类型 GUID 与重建方法见[分区表](partitions.md)。
+
 分区布局属于设备固件的一部分(bootloader、A/B 槽、`misc`、`persist`、`modem`、`bluetooth` 等)。刷写任何分区前**一定要记得备份**
 
 `persist` 分区里保存着无线校准数据与 MAC 相关的原始文件，丢失后不可再生。

@@ -47,6 +47,7 @@ This page documents the hardware of the AidBox GS865, module by module.
 | [Audio](audio.md) | WCD9385, SoundWire, WSA881x amplifiers, 3.5 mm, HDMI audio |
 | [Network](network.md) | QCA6391 (Wi-Fi 6 + BT 5.1), RTL8111H, antennas, SIM |
 | [USB](usb.md) | dwc3 controllers, GL3523 hub, Type-C OTG, 5 V rail |
+| [Partition table](partitions.md) | 6 LUNs, 97 partitions: type GUIDs, positions, rebuild tool (experimental) |
 | [Storage](storage.md) | UFS 3.1, microSD, slots and partitions |
 | [Serial](serial.md) | RS232, RS485, debug UART and voltage levels |
 | [Expansion IO](expansion-io.md) | I2C / GPIO / PWM |

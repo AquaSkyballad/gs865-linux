@@ -1,0 +1,822 @@
+{
+ "sector_size": 4096,
+ "luns": {
+  "0": {
+   "num_entries": 32,
+   "first_usable": 6,
+   "partitions": [
+    {
+     "index": 0,
+     "label": "ssd",
+     "type": "2c86e742-745e-4fdd-bfd8-b6a7ac638772",
+     "first": 6,
+     "attr": "0x0000000000000000",
+     "last": 7
+    },
+    {
+     "index": 1,
+     "label": "nvdata1",
+     "type": "97745aba-135a-44c3-9adc-05616173c25c",
+     "first": 8,
+     "attr": "0x0000000000000000",
+     "last": 263
+    },
+    {
+     "index": 2,
+     "label": "nvdata2",
+     "type": "97745aba-135a-44c3-9adc-05616173c26a",
+     "first": 264,
+     "attr": "0x0000000000000000",
+     "last": 519
+    },
+    {
+     "index": 3,
+     "label": "persist",
+     "type": "6c95e238-e343-4ba8-b489-8681ed22ad0b",
+     "first": 520,
+     "attr": "0x0000000000000000",
+     "last": 8711
+    },
+    {
+     "index": 4,
+     "label": "misc",
+     "type": "82acc91f-357c-4a68-9c8f-689e1b1a23a1",
+     "first": 8712,
+     "attr": "0x0000000000000000",
+     "last": 8967
+    },
+    {
+     "index": 5,
+     "label": "keystore",
+     "type": "de7d4029-0f5b-41c8-ae7e-f6c023a02b33",
+     "first": 8968,
+     "attr": "0x0000000000000000",
+     "last": 9095
+    },
+    {
+     "index": 6,
+     "label": "frp",
+     "type": "91b72d4d-71e0-4cbf-9b8e-236381cff17a",
+     "first": 9096,
+     "attr": "0x0000000000000000",
+     "last": 9223
+    },
+    {
+     "index": 7,
+     "label": "super",
+     "type": "89a12de1-5e41-4cb3-8b4c-b1441eb5da38",
+     "first": 9224,
+     "attr": "0x0000000000000000",
+     "last": 1582087
+    },
+    {
+     "index": 8,
+     "label": "recovery_a",
+     "type": "d504d6db-fa92-4853-b59e-c7f292e2ea19",
+     "first": 1582088,
+     "attr": "0x0000000000000000",
+     "last": 1607687
+    },
+    {
+     "index": 9,
+     "label": "recovery_b",
+     "type": "352b8083-9c0c-4bed-9917-cb5eabd64d41",
+     "first": 1607688,
+     "attr": "0x0000000000000000",
+     "last": 1633287
+    },
+    {
+     "index": 10,
+     "label": "vbmeta_system_a",
+     "type": "1344859d-3a6a-4c14-a316-9e696b3a5400",
+     "first": 1633288,
+     "attr": "0x1000000000000000",
+     "last": 1633303
+    },
+    {
+     "index": 11,
+     "label": "vbmeta_system_b",
+     "type": "fe3ab853-5b66-4d4a-bf85-8d90af1c2c4a",
+     "first": 1633304,
+     "attr": "0x1000000000000000",
+     "last": 1633319
+    },
+    {
+     "index": 12,
+     "label": "metadata",
+     "type": "988a98c9-2910-4123-aaec-1cf6b1bc28f9",
+     "first": 1633320,
+     "attr": "0x0000000000000000",
+     "last": 1637415
+    },
+    {
+     "index": 13,
+     "label": "vm-system_a",
+     "type": "c5f681cc-9742-4641-be4e-976eeb638eee",
+     "first": 1637416,
+     "attr": "0x0000000000000000",
+     "last": 1670183
+    },
+    {
+     "index": 14,
+     "label": "vm-system_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 1670184,
+     "attr": "0x0000000000000000",
+     "last": 1702951
+    },
+    {
+     "index": 15,
+     "label": "rawdump",
+     "type": "66c9b323-f7fc-48b6-bf96-6f32e335a428",
+     "first": 1702952,
+     "attr": "0x0000000000000000",
+     "last": 1735719
+    },
+    {
+     "index": 16,
+     "label": "qpdata1",
+     "type": "97745aba-135a-44c3-9adc-05616173c27b",
+     "first": 1735720,
+     "attr": "0x0000000000000000",
+     "last": 1752103
+    },
+    {
+     "index": 17,
+     "label": "qpdata2",
+     "type": "97745aba-135a-44c3-9adc-05616173c28d",
+     "first": 1752104,
+     "attr": "0x0000000000000000",
+     "last": 1754663
+    },
+    {
+     "index": 18,
+     "label": "splash",
+     "type": "97745aba-135a-44c3-9adc-05616173c28d",
+     "first": 1754664,
+     "attr": "0x0000000000000000",
+     "last": 1762855
+    },
+    {
+     "index": 19,
+     "label": "userdata",
+     "type": "1b81e7e6-f50d-419b-a739-2aeef8da3335",
+     "first": 1762856,
+     "attr": "0x0000000000000000",
+     "last": 30693370,
+     "grow": true
+    }
+   ]
+  },
+  "1": {
+   "num_entries": 32,
+   "first_usable": 6,
+   "partitions": [
+    {
+     "index": 0,
+     "label": "xbl_a",
+     "type": "dea0ba2c-cbdd-4805-b4f9-f428251c3e98",
+     "first": 6,
+     "attr": "0x1000000000000000",
+     "last": 901
+    },
+    {
+     "index": 1,
+     "label": "xbl_config_a",
+     "type": "5a325ae4-4276-b66d-0add-3494df27706a",
+     "first": 902,
+     "attr": "0x0000000000000000",
+     "last": 2042,
+     "grow": true
+    }
+   ]
+  },
+  "2": {
+   "num_entries": 32,
+   "first_usable": 6,
+   "partitions": [
+    {
+     "index": 0,
+     "label": "xbl_b",
+     "type": "dea0ba2c-cbdd-4805-b4f9-f428251c3e98",
+     "first": 6,
+     "attr": "0x1000000000000000",
+     "last": 901
+    },
+    {
+     "index": 1,
+     "label": "xbl_config_b",
+     "type": "5a325ae4-4276-b66d-0add-3494df27706a",
+     "first": 902,
+     "attr": "0x0000000000000000",
+     "last": 2042,
+     "grow": true
+    }
+   ]
+  },
+  "3": {
+   "num_entries": 32,
+   "first_usable": 6,
+   "partitions": [
+    {
+     "index": 0,
+     "label": "ALIGN_TO_128K_1",
+     "type": "fde1604b-d68b-4bd4-973d-962ae7a1ed88",
+     "first": 6,
+     "attr": "0x1000000000000000",
+     "last": 31
+    },
+    {
+     "index": 1,
+     "label": "cdt",
+     "type": "a19f205f-ccd8-4b6d-8f1e-2d9bc24cffb1",
+     "first": 32,
+     "attr": "0x1000000000000000",
+     "last": 63
+    },
+    {
+     "index": 2,
+     "label": "ddr",
+     "type": "20a0c19c-286a-42fa-9ce7-f64c3226a794",
+     "first": 64,
+     "attr": "0x1000000000000000",
+     "last": 575
+    },
+    {
+     "index": 3,
+     "label": "mdmddr",
+     "type": "433ee193-1a8e-4d35-860f-ff66676af52b",
+     "first": 576,
+     "attr": "0x0000000000000000",
+     "last": 831
+    }
+   ]
+  },
+  "4": {
+   "num_entries": 64,
+   "first_usable": 6,
+   "partitions": [
+    {
+     "index": 0,
+     "label": "aop_a",
+     "type": "d69e90a5-4cab-0071-f6df-ab977f141a7f",
+     "first": 6,
+     "attr": "0x1000000000000000",
+     "last": 133
+    },
+    {
+     "index": 1,
+     "label": "tz_a",
+     "type": "a053aa7f-40b8-4b1c-ba08-2f68ac71a4f4",
+     "first": 134,
+     "attr": "0x1000000000000000",
+     "last": 1157
+    },
+    {
+     "index": 2,
+     "label": "hyp_a",
+     "type": "e1a6a689-0c8d-4cc6-b4e8-55a4320fbd8a",
+     "first": 1158,
+     "attr": "0x0000000000000000",
+     "last": 3205
+    },
+    {
+     "index": 3,
+     "label": "modem_a",
+     "type": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+     "first": 3206,
+     "attr": "0x1000000000000000",
+     "last": 104325
+    },
+    {
+     "index": 4,
+     "label": "bluetooth_a",
+     "type": "6cb747f1-c2ef-4092-add0-ca39f79c7af4",
+     "first": 104326,
+     "attr": "0x1000000000000000",
+     "last": 104581
+    },
+    {
+     "index": 5,
+     "label": "mdtpsecapp_a",
+     "type": "ea02d680-8712-4552-a3be-e6087829c1e6",
+     "first": 104582,
+     "attr": "0x1000000000000000",
+     "last": 105605
+    },
+    {
+     "index": 6,
+     "label": "mdtp_a",
+     "type": "3878408a-e263-4b67-b878-6340b35b11e3",
+     "first": 105606,
+     "attr": "0x1000000000000000",
+     "last": 113797
+    },
+    {
+     "index": 7,
+     "label": "abl_a",
+     "type": "bd6928a1-4ce0-a038-4f3a-1495e3eddffb",
+     "first": 113798,
+     "attr": "0x1000000000000000",
+     "last": 114053
+    },
+    {
+     "index": 8,
+     "label": "dsp_a",
+     "type": "7efe5010-2a1a-4a1a-b8bc-990257813512",
+     "first": 114054,
+     "attr": "0x1000000000000000",
+     "last": 130437
+    },
+    {
+     "index": 9,
+     "label": "keymaster_a",
+     "type": "a11d2a7c-d82a-4c2f-8a01-1805240e6626",
+     "first": 130438,
+     "attr": "0x1000000000000000",
+     "last": 130565
+    },
+    {
+     "index": 10,
+     "label": "boot_a",
+     "type": "20117f86-e985-4357-b9ee-374bc1d8487d",
+     "first": 130566,
+     "attr": "0x0000000000000000",
+     "last": 155141
+    },
+    {
+     "index": 11,
+     "label": "cmnlib_a",
+     "type": "73471795-ab54-43f9-a847-4f72ea5cbef5",
+     "first": 155142,
+     "attr": "0x1000000000000000",
+     "last": 155269
+    },
+    {
+     "index": 12,
+     "label": "cmnlib64_a",
+     "type": "8ea64893-1267-4a1b-947c-7c362acaad2c",
+     "first": 155270,
+     "attr": "0x1000000000000000",
+     "last": 155397
+    },
+    {
+     "index": 13,
+     "label": "devcfg_a",
+     "type": "f65d4b16-343d-4e25-aafc-be99b6556a6d",
+     "first": 155398,
+     "attr": "0x0000000000000000",
+     "last": 155429
+    },
+    {
+     "index": 14,
+     "label": "qupfw_a",
+     "type": "21d1219f-2ed1-4ab4-930a-41a16ae75f7f",
+     "first": 155430,
+     "attr": "0x0000000000000000",
+     "last": 155449
+    },
+    {
+     "index": 15,
+     "label": "vbmeta_a",
+     "type": "4b7a15d6-322c-42ac-8110-88b7da0c5d77",
+     "first": 155450,
+     "attr": "0x1000000000000000",
+     "last": 155465
+    },
+    {
+     "index": 16,
+     "label": "dtbo_a",
+     "type": "24d0d418-d31d-4d8d-ac2c-4d4305188450",
+     "first": 155466,
+     "attr": "0x0000000000000000",
+     "last": 161609
+    },
+    {
+     "index": 17,
+     "label": "uefisecapp_a",
+     "type": "be8a7e08-1b7a-4cae-993a-d5b7fb55b3c2",
+     "first": 161610,
+     "attr": "0x0000000000000000",
+     "last": 162121
+    },
+    {
+     "index": 18,
+     "label": "multiimgoem_a",
+     "type": "e126a436-757e-42d0-8d19-0f362f7a62b8",
+     "first": 162122,
+     "attr": "0x1000000000000000",
+     "last": 162129
+    },
+    {
+     "index": 19,
+     "label": "multiimgqti_a",
+     "type": "846c6f05-eb46-4c0a-a1a3-3648ef3f9d0e",
+     "first": 162130,
+     "attr": "0x1000000000000000",
+     "last": 162137
+    },
+    {
+     "index": 20,
+     "label": "vm-linux_a",
+     "type": "cb67e78c-d427-451b-8fef-9449fb3ccf27",
+     "first": 162138,
+     "attr": "0x0000000000000000",
+     "last": 170329
+    },
+    {
+     "index": 21,
+     "label": "featenabler_a",
+     "type": "741813d2-8c87-4465-8c69-032c771ccce7",
+     "first": 170330,
+     "attr": "0x0000000000000000",
+     "last": 170361
+    },
+    {
+     "index": 22,
+     "label": "imagefv_a",
+     "type": "17911177-c9e6-4372-933c-804b678e666f",
+     "first": 170362,
+     "attr": "0x0000000000000001",
+     "last": 170873
+    },
+    {
+     "index": 23,
+     "label": "aop_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 170874,
+     "attr": "0x0000000000000000",
+     "last": 171001
+    },
+    {
+     "index": 24,
+     "label": "tz_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 171002,
+     "attr": "0x0000000000000000",
+     "last": 172025
+    },
+    {
+     "index": 25,
+     "label": "hyp_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 172026,
+     "attr": "0x0000000000000000",
+     "last": 174073
+    },
+    {
+     "index": 26,
+     "label": "modem_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 174074,
+     "attr": "0x1000000000000000",
+     "last": 275193
+    },
+    {
+     "index": 27,
+     "label": "bluetooth_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 275194,
+     "attr": "0x1000000000000000",
+     "last": 275449
+    },
+    {
+     "index": 28,
+     "label": "mdtpsecapp_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 275450,
+     "attr": "0x1000000000000000",
+     "last": 276473
+    },
+    {
+     "index": 29,
+     "label": "mdtp_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 276474,
+     "attr": "0x1000000000000000",
+     "last": 284665
+    },
+    {
+     "index": 30,
+     "label": "abl_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 284666,
+     "attr": "0x1000000000000000",
+     "last": 284921
+    },
+    {
+     "index": 31,
+     "label": "dsp_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 284922,
+     "attr": "0x1000000000000000",
+     "last": 301305
+    },
+    {
+     "index": 32,
+     "label": "keymaster_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 301306,
+     "attr": "0x1000000000000000",
+     "last": 301433
+    },
+    {
+     "index": 33,
+     "label": "boot_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 301434,
+     "attr": "0x0000000000000000",
+     "last": 326009
+    },
+    {
+     "index": 34,
+     "label": "cmnlib_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 326010,
+     "attr": "0x1000000000000000",
+     "last": 326137
+    },
+    {
+     "index": 35,
+     "label": "cmnlib64_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 326138,
+     "attr": "0x1000000000000000",
+     "last": 326265
+    },
+    {
+     "index": 36,
+     "label": "devcfg_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 326266,
+     "attr": "0x0000000000000000",
+     "last": 326297
+    },
+    {
+     "index": 37,
+     "label": "qupfw_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 326298,
+     "attr": "0x0000000000000000",
+     "last": 326317
+    },
+    {
+     "index": 38,
+     "label": "vbmeta_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 326318,
+     "attr": "0x1000000000000000",
+     "last": 326333
+    },
+    {
+     "index": 39,
+     "label": "dtbo_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 326334,
+     "attr": "0x0000000000000000",
+     "last": 332477
+    },
+    {
+     "index": 40,
+     "label": "uefisecapp_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 332478,
+     "attr": "0x0000000000000000",
+     "last": 332989
+    },
+    {
+     "index": 41,
+     "label": "multiimgoem_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 332990,
+     "attr": "0x1000000000000000",
+     "last": 332997
+    },
+    {
+     "index": 42,
+     "label": "multiimgqti_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 332998,
+     "attr": "0x1000000000000000",
+     "last": 333005
+    },
+    {
+     "index": 43,
+     "label": "vm-linux_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 333006,
+     "attr": "0x0000000000000000",
+     "last": 341197
+    },
+    {
+     "index": 44,
+     "label": "featenabler_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 341198,
+     "attr": "0x0000000000000000",
+     "last": 341229
+    },
+    {
+     "index": 45,
+     "label": "imagefv_b",
+     "type": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+     "first": 341230,
+     "attr": "0x0000000000000001",
+     "last": 341741
+    },
+    {
+     "index": 46,
+     "label": "devinfo",
+     "type": "65addcf4-0c5c-4d9a-ac2d-d90b5cbfcd03",
+     "first": 341742,
+     "attr": "0x1000000000000000",
+     "last": 341742
+    },
+    {
+     "index": 47,
+     "label": "dip",
+     "type": "4114b077-005d-4e12-ac8c-b493bda684fb",
+     "first": 341743,
+     "attr": "0x1000000000000000",
+     "last": 341998
+    },
+    {
+     "index": 48,
+     "label": "apdp",
+     "type": "e6e98da2-e22a-4d12-ab33-169e7deaa507",
+     "first": 341999,
+     "attr": "0x0000000000000000",
+     "last": 342062
+    },
+    {
+     "index": 49,
+     "label": "msadp",
+     "type": "ed9e8101-05fa-46b7-82aa-8d58770d200b",
+     "first": 342063,
+     "attr": "0x0000000000000000",
+     "last": 342126
+    },
+    {
+     "index": 50,
+     "label": "spunvm",
+     "type": "e42e2b4c-33b0-429b-b1ef-d341c547022c",
+     "first": 342127,
+     "attr": "0x0000000000000000",
+     "last": 350318
+    },
+    {
+     "index": 51,
+     "label": "limits",
+     "type": "10a0c19c-516a-5444-5ce3-664c3226a794",
+     "first": 350319,
+     "attr": "0x1000000000000000",
+     "last": 350319
+    },
+    {
+     "index": 52,
+     "label": "limits-cdsp",
+     "type": "545d3707-8329-40e8-8b5e-3e554cbdc786",
+     "first": 350320,
+     "attr": "0x1000000000000000",
+     "last": 350320
+    },
+    {
+     "index": 53,
+     "label": "logfs",
+     "type": "bc0330eb-3410-4951-a617-03898dbe3372",
+     "first": 350321,
+     "attr": "0x0000000000000000",
+     "last": 352368
+    },
+    {
+     "index": 54,
+     "label": "logdump",
+     "type": "5af80809-aabb-4943-9168-cdfc38742598",
+     "first": 352369,
+     "attr": "0x0000000000000000",
+     "last": 368752
+    },
+    {
+     "index": 55,
+     "label": "storsec",
+     "type": "02db45fe-ad1b-4cb6-aecc-0042c637defa",
+     "first": 368753,
+     "attr": "0x1000000000000000",
+     "last": 368784
+    },
+    {
+     "index": 56,
+     "label": "uefivarstore",
+     "type": "165bd6bc-9250-4ac8-95a7-a93f4a440066",
+     "first": 368785,
+     "attr": "0x1000000000000000",
+     "last": 368912
+    },
+    {
+     "index": 57,
+     "label": "secdata",
+     "type": "76cfc7ef-039d-4e2c-b81e-4dd8c2cb2a93",
+     "first": 368913,
+     "attr": "0x1000000000000000",
+     "last": 368919
+    },
+    {
+     "index": 58,
+     "label": "vm-keystore",
+     "type": "665fe2a8-2f28-44b7-b12d-e89eec9ee9f7",
+     "first": 368920,
+     "attr": "0x0000000000000000",
+     "last": 368951
+    },
+    {
+     "index": 59,
+     "label": "vm-data",
+     "type": "c9bb2aa8-af8f-49b3-b723-a890a2c8e6d3",
+     "first": 368952,
+     "attr": "0x0000000000000000",
+     "last": 369975
+    }
+   ]
+  },
+  "5": {
+   "num_entries": 32,
+   "first_usable": 6,
+   "partitions": [
+    {
+     "index": 0,
+     "label": "ALIGN_TO_128K_2",
+     "type": "6891a3b7-0ccc-4705-bb53-2673cac193bd",
+     "first": 6,
+     "attr": "0x1000000000000000",
+     "last": 31
+    },
+    {
+     "index": 1,
+     "label": "modemst1",
+     "type": "ebbeadaf-22c9-e33b-8f5d-0e81686a68cb",
+     "first": 32,
+     "attr": "0x0000000000000000",
+     "last": 543
+    },
+    {
+     "index": 2,
+     "label": "modemst2",
+     "type": "0a288b1f-22c9-e33b-8f5d-0e81686a68cb",
+     "first": 544,
+     "attr": "0x0000000000000000",
+     "last": 1055
+    },
+    {
+     "index": 3,
+     "label": "fsg",
+     "type": "638ff8e2-22c9-e33b-8f5d-0e81686a68cb",
+     "first": 1056,
+     "attr": "0x1000000000000000",
+     "last": 1567
+    },
+    {
+     "index": 4,
+     "label": "fsc",
+     "type": "57b90a16-22c9-e33b-8f5d-0e81686a68cb",
+     "first": 1568,
+     "attr": "0x0000000000000000",
+     "last": 1599
+    },
+    {
+     "index": 5,
+     "label": "mdm1m9kefs3",
+     "type": "bf64fb9c-22c9-e33b-8f5d-0e81686a68cb",
+     "first": 1600,
+     "attr": "0x1000000000000000",
+     "last": 2111
+    },
+    {
+     "index": 6,
+     "label": "mdm1m9kefs1",
+     "type": "2290be64-22c9-e33b-8f5d-0e81686a68cb",
+     "first": 2112,
+     "attr": "0x0000000000000000",
+     "last": 2623
+    },
+    {
+     "index": 7,
+     "label": "mdm1m9kefs2",
+     "type": "346c26d1-22c9-e33b-8f5d-0e81686a68cb",
+     "first": 2624,
+     "attr": "0x0000000000000000",
+     "last": 3135
+    },
+    {
+     "index": 8,
+     "label": "mdm1m9kefsc",
+     "type": "5cb43a64-22c9-e33b-8f5d-0e81686a68cb",
+     "first": 3136,
+     "attr": "0x0000000000000000",
+     "last": 3136
+    }
+   ]
+  }
+ },
+ "experimental": true,
+ "note": "Checked against 128 GB units only; not validated on other capacities. Writing a partition table needs an EDL recovery path."
+}
