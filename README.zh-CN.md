@@ -78,13 +78,13 @@ Fanconn官网文档见[此处](https://wiki.fanconn.com/docs/Industry-Solution-B
 
 ## 文档目录
 
-- [硬件概览：整机参数、对外接口与各模块文档](docs/zh/hardware/README.md)
-- [构建内核、模块、设备树和 initramfs](docs/zh/build.md)
-- [刷入OpenABL](docs/zh/flash-openABL.md)
-- [准备启动 SD 卡与外设固件](docs/zh/boot-from-sd.md)
-- [从内部 UFS 启动](docs/zh/boot-from-ufs.md)
-- [制作根文件系统镜像](docs/zh/rootfs.md)
-- [分区表与重建工具](docs/zh/hardware/partitions.md)（实验性）
+- [硬件概览：整机参数、对外接口与各模块文档](docs/zh/reference/hardware/README.md)
+- [构建内核、模块、设备树和 initramfs](docs/zh/installation/build.md)
+- [刷入OpenABL](docs/zh/installation/openabl.md)
+- [准备启动 SD 卡与外设固件](docs/zh/installation/sd.md)
+- [从内部 UFS 启动](docs/zh/installation/ufs.md)
+- [制作根文件系统镜像](docs/zh/installation/rootfs.md)
+- [分区表与重建工具](docs/zh/reference/boot/partitions.md)（实验性）
 - 硬件概况与补元件指南: *待补充*
 
 

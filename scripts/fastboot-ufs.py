@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Build and install a matched GS865 UFS image pair. See docs/en/boot-from-ufs.md."""
+"""Build and install a matched GS865 UFS image pair. See docs/en/installation/ufs.md."""
 
 import argparse
 import gzip

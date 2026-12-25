@@ -10,7 +10,7 @@ than the code suggests.
 | SD card (OpenABL) | Working | Kernel, initramfs and DTB on the card's FAT partition; root is `root.img` on the card. |
 | Internal UFS (OpenABL) | Working | Kernel, initramfs and DTB on a 128 MiB FAT16 partition with 4096-byte logical sectors; root is an ext4 partition on the same UFS. |
 
-The two routes are independent and are selected in ABL; the internal one is set up in [Boot from the internal UFS](boot-from-ufs.md). Neither initramfs falls back to
+The two routes are independent and are selected in ABL; the internal one is set up in [Boot from the internal UFS](installation/ufs.md). Neither initramfs falls back to
 the other medium.
 
 ## Root filesystem

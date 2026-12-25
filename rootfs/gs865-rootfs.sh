@@ -9,7 +9,7 @@
 #         --region cn (default) uses TUNA; --region global uses Debian.
 #         --mirror and --security-mirror override the corresponding URLs.
 #         --dry-run prints the selected stages without mounting or writing.
-# Recipe and caveats: docs/en/rootfs.md, docs/zh/rootfs.md
+# Recipe and caveats: docs/en/installation/rootfs.md, docs/zh/installation/rootfs.md
 set -Eeuo pipefail
 
 VERSION="2.0"
@@ -165,7 +165,7 @@ check_bootstrap_host() {
     missing=1
   fi
   check_arm64 || missing=1
-  [ "$missing" = 0 ] || die "bootstrap prerequisites missing; see docs/en/rootfs.md or docs/zh/rootfs.md"
+  [ "$missing" = 0 ] || die "bootstrap prerequisites missing; see docs/en/installation/rootfs.md or docs/zh/installation/rootfs.md"
 }
 
 if [ "$#" = 1 ] && [ "$1" = --check-host ]; then

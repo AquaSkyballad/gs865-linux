@@ -70,7 +70,7 @@ busybox_link=$root/build/busybox-aarch64
 output_link=$root/build/initrd-$init.gz
 busybox=$(realpath -e -- "$busybox_link" 2>/dev/null) || {
     echo "Static arm64 BusyBox not found; expected $busybox_link" >&2
-    echo "See docs/en/build.md, section \"Build the initramfs\"." >&2
+    echo "See docs/en/installation/build.md, section \"Build the initramfs\"." >&2
     exit 1
 }
 output=$(realpath -m -- "$output_link")

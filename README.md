@@ -75,13 +75,13 @@ Detailed status, verification levels and known limits: [docs/en/features.md](doc
 
 ## Documentation
 
-- [Hardware overview: chassis, external ports, and per-module documents](docs/en/hardware/README.md)
-- [Build the kernel, modules, device tree, and initramfs](docs/en/build.md)
-- [Flash OpenABL](docs/en/flash-openABL.md)
-- [Prepare the SD card and install peripheral firmware](docs/en/boot-from-sd.md)
-- [Boot from the internal UFS](docs/en/boot-from-ufs.md)
-- [Build the root filesystem image](docs/en/rootfs.md)
-- [Partition table and rebuild tool](docs/en/hardware/partitions.md) (experimental)
+- [Hardware overview: chassis, external ports, and per-module documents](docs/en/reference/hardware/README.md)
+- [Build the kernel, modules, device tree, and initramfs](docs/en/installation/build.md)
+- [Flash OpenABL](docs/en/installation/openabl.md)
+- [Prepare the SD card and install peripheral firmware](docs/en/installation/sd.md)
+- [Boot from the internal UFS](docs/en/installation/ufs.md)
+- [Build the root filesystem image](docs/en/installation/rootfs.md)
+- [Partition table and rebuild tool](docs/en/reference/boot/partitions.md) (experimental)
 - Hardware overview and missing-parts guide: *to be added*
 
 ## Licensing

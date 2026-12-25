@@ -9,7 +9,7 @@
 | SD 卡(OpenABL) | 可用 | 内核、initramfs、DTB 放在卡的 FAT 分区；根为卡上的 `root.img`。 |
 | 内部 UFS(OpenABL) | 可用 | 内核、initramfs、DTB 放在 128 MiB、4096 字节逻辑扇区的 FAT16 分区；根为同一 UFS 上的 ext4 分区。 |
 
-两条路线互相独立，在 ABL 里选择(内部路线见[从内部 UFS 启动](boot-from-ufs.md))。
+两条路线互相独立，在 ABL 里选择(内部路线见[从内部 UFS 启动](installation/ufs.md))。
 
 ## 根文件系统
 
