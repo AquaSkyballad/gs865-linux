@@ -12,39 +12,59 @@ fi
 say() { echo "GS865 init (UFS): $*"; }
 fail() { say "$*"; exec sh; }
 
-# PARTUUID of the root partition. The value committed here belongs to the
-# reference unit; build-initramfs.sh -i init-ufs replaces it from
-# GS865_ROOT_PARTUUID when that variable is set.
-UFS_UUID=5b96fcf7-e1b0-498a-4817-e2213aec5beb
+# The UUID is from the ext4 superblock, not the GPT partition entry.
+IFS= read -r root_uuid < /rootfs.uuid || fail "missing rootfs.uuid"
+expected=$(printf '%s' "$root_uuid" | tr -d '-')
+[ "${#expected}" -eq 32 ] || fail "invalid rootfs.uuid"
 mkdir -p /newroot
 
-# The UFS controller probes asynchronously; wait for the partition by PARTUUID.
-ufs_dev=
+# Debian and Ubuntu static BusyBox lack blkid. Check the ext magic and
+# EXT4_FEATURE_INCOMPAT_EXTENTS before comparing the 16 raw UUID bytes.
+matches_root() {
+    [ "$(hexdump -v -s 1080 -n 2 -e '2/1 "%02x"' "$1")" = 53ef ] || return 1
+    case $(hexdump -v -s 1120 -n 1 -e '1/1 "%02x"' "$1") in
+        [4567cdef]?) ;;
+        *) return 1 ;;
+    esac
+    [ "$(hexdump -v -s 1128 -n 16 -e '16/1 "%02x"' "$1")" = "$expected" ]
+}
+
+# Wait for two consistent scans; never select the first of multiple matches.
+previous=
 i=0
 while [ "$i" -lt 40 ]; do
-    if [ -z "$ufs_dev" ]; then
-        for u in /sys/class/block/*/uevent; do
-            if grep -q "PARTUUID=$UFS_UUID" "$u" 2>/dev/null; then
-                ufs_dev=/dev/$(basename "$(dirname "$u")")
-                break
-            fi
-        done
+    ufs_dev=
+    pending=0
+    for part in /sys/class/block/*; do
+        [ -f "$part/partition" ] || continue
+        grep -qx 'PARTNAME=userdata' "$part/uevent" 2>/dev/null || continue
+        case $(readlink -f "$part") in
+            */1d84000.ufshc/*) ;;
+            *) continue ;;
+        esac
+        dev=/dev/${part##*/}
+        if [ ! -b "$dev" ]; then pending=1; continue; fi
+        matches_root "$dev" || continue
+        [ -z "$ufs_dev" ] || fail "ambiguous UFS userdata (UUID=$root_uuid)"
+        ufs_dev=$dev
+    done
+    if [ "$pending" -eq 0 ] && [ -n "$ufs_dev" ] && [ "$previous" = "$ufs_dev" ]; then
+        break
     fi
-    [ -n "$ufs_dev" ] && [ -b "$ufs_dev" ] && break
+    previous=$ufs_dev
     sleep 0.5
     i=$((i + 1))
 done
-say "ufs device: ${ufs_dev:-none}"
-[ -n "$ufs_dev" ] || fail "UFS root partition (PARTUUID=$UFS_UUID) not found"
+[ "$i" -lt 40 ] || fail "UFS userdata (ext4 UUID=$root_uuid) not found"
+say "ufs device: $ufs_dev (UUID=$root_uuid)"
 
 n=0
-while [ "$n" -lt 3 ]; do
-    mount -t ext4 -o rw,noatime "$ufs_dev" /newroot && break
+while ! mount -t ext4 -o rw,noatime "$ufs_dev" /newroot; do
     n=$((n + 1))
     say "mount attempt $n failed"
+    [ "$n" -lt 3 ] || fail "cannot mount the UFS root"
     sleep 1
 done
-mountpoint -q /newroot || fail "cannot mount the UFS root"
 [ -x /newroot/sbin/init ] || fail "UFS root has no /sbin/init"
 
 mkdir -p /newroot/dev /newroot/proc /newroot/sys

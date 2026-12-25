@@ -9,7 +9,7 @@ nothing is repeated here.
 (1) Flash OpenABL                     docs/en/flash-openABL.md
         │
         ▼
-(2) Build kernel, device tree, initramfs, modules      docs/en/build.md
+(2) Build the kernel, device tree and modules         docs/en/build.md
         │
         ├──► (3a) SD card route ─────────────────────────────────────┐
         │        boot files on the card, root is root.img on the card │
@@ -34,8 +34,7 @@ before flashing.
 
 ## (2) Build
 
-One build produces the kernel, the device tree, the module tree and the initramfs. Both routes
-use the same kernel; only the initramfs variant differs.
+Build the kernel, device tree and modules shared by both routes first. For SD you can then build `init-sd`. For UFS, create the root filesystem first, then build `init-ufs` with its ext4 UUID.
 
 → [Build](build.md)
 
@@ -49,14 +48,10 @@ available and the card doubles as a rescue medium.
 
 ## (3b) Internal UFS route
 
-No card involved: boot files live in a FAT partition on the UFS and the root is ext4 on the
-same device. This replaces the vendor system.
+**Installation overwrites `userdata` and `vm-system_a`.** Back up your data and prepare a recovery method first. Choose one installation route:
 
-Installing an internal root still needs a Debian booted from an SD card first; flashing it
-directly over fastboot may be explored later.
-
-→ [Boot from the internal UFS](boot-from-ufs.md) and the UFS section of
-[Root filesystem](rootfs.md).
+- Without an SD card: [build a UFS root image on a Linux host](rootfs.md#building-a-ufs-root-image-on-the-host), then [pack, check and flash both images](boot-from-ufs.md#install-with-fastboot-no-sd-card).
+- From Debian booted from SD: [install the root on the board](boot-from-ufs.md#install-from-sd-on-the-board), then write the matching boot files.
 
 ## (4) First boot
 
@@ -66,12 +61,9 @@ What you should get, in this order:
 
 1. HDMI shows the kernel log, then a login prompt (1080p60);
 2. a USB-C console appears on the host (the board exposes a serial gadget);
-3. the console gives a `root` login; the password is `gs865`, and it must be
-   changed on that first login.
+3. on a new UFS system built with `rootfs/gs865-rootfs.sh`, the USB serial console logs in as `root` automatically. **You must change the password on first login.** At `Current password:`, enter the initial password (`gs865` unless overridden at build time). At `New password:`, enter a new password and confirm it when prompted. Passwords are not echoed.
 
-`openssh-server` is installed with the same default password, so SSH works out of
-the box. Change it before the board leaves your desk: `passwd`. Nothing in this
-repository ships an SSH key.
+An SD root built manually with `mmdebstrap` has no such default password. Set one with `passwd` when building it. The UFS script allows password-based SSH login as `root`. Change the password before connecting to an untrusted network. Changing it does not disable serial autologin.
 
 The UART header and its wiring are described in [serial](hardware/serial.md).
 

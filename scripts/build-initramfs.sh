@@ -13,11 +13,9 @@ Usage: build-initramfs.sh [-i|--init init-sd|init-ufs]
   -f, --force       replace an existing build/initrd-<init>.gz
   -h, --help        this text
 
-The UFS init mounts the internal root by PARTUUID. To build an initramfs for a
-board whose root PARTUUID differs from the one committed in boot/init-ufs:
-
-  GS865_ROOT_PARTUUID=$(blkid -s PARTUUID -o value /dev/disk/by-partlabel/userdata) \
-      ./scripts/build-initramfs.sh -i init-ufs
+For UFS, build the ext4 root first. The UUID comes from build/root.img,
+GS865_ROOTFS_UUID or, if neither is present, build/rootfs.uuid. An explicit
+UUID must agree with the image. Use the filesystem UUID, not the GPT PARTUUID.
 EOF
 }
 
@@ -38,7 +36,36 @@ case "$init" in
     *) echo "Unknown init: $init" >&2; usage; exit 2 ;;
 esac
 
+die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+
+# Never let a stale cache hide a broken image or a failed explicit lookup.
+resolve_root_uuid() {
+    local image=$root/build/root.img explicit=${GS865_ROOTFS_UUID-}
+    if [[ -v GS865_ROOT_PARTUUID ]]; then
+        die 'GS865_ROOT_PARTUUID is not supported. Use GS865_ROOTFS_UUID with the ext4 UUID.'
+    fi
+    if [[ -e $image || -L $image ]]; then
+        [[ -f $image && -r $image ]] || die "Not a readable root image: $image"
+        [[ $(blkid -p -s TYPE -o value "$image") == ext4 ]] || die "Expected a raw ext4 filesystem: $image"
+        uuid=$(blkid -p -s UUID -o value "$image") || die "Missing filesystem UUID: $image"
+        if [[ -v GS865_ROOTFS_UUID && ${explicit,,} != "${uuid,,}" ]]; then
+            die "GS865_ROOTFS_UUID does not match $image"
+        fi
+    elif [[ -v GS865_ROOTFS_UUID ]]; then
+        uuid=$explicit
+    elif [[ -f $uuid_file ]]; then
+        uuid=$(<"$uuid_file")
+    else
+        die 'Build an ext4 build/root.img first, supply GS865_ROOTFS_UUID, or restore build/rootfs.uuid.'
+    fi
+    uuid=${uuid,,}
+    [[ $uuid =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && ${uuid//[-0]/} ]] ||
+        die 'Invalid or empty ext4 filesystem UUID'
+}
+
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+uuid_file=$root/build/rootfs.uuid
+if [[ $init == init-ufs ]]; then resolve_root_uuid; fi
 busybox_link=$root/build/busybox-aarch64
 output_link=$root/build/initrd-$init.gz
 busybox=$(realpath -e -- "$busybox_link" 2>/dev/null) || {
@@ -55,17 +82,16 @@ if [[ $description != *'ARM aarch64'* || ( $description != *'statically linked'*
     exit 1
 fi
 scratch=$(mktemp -d --tmpdir="$(dirname -- "$output")" .gs865-initramfs.XXXXXXXX)
-trap 'rm -rf -- "$scratch"' EXIT
+uuid_tmp=
+trap 'rm -rf -- "$scratch"; if [[ -n $uuid_tmp ]]; then rm -f -- "$uuid_tmp"; fi' EXIT
 mkdir -p "$scratch/root"/{bin,dev,proc,sys,mnt,newroot}
 install -m 755 -- "$busybox" "$scratch/root/bin/busybox"
-if [ "$init" = init-ufs ]; then
-    uuid=${GS865_ROOT_PARTUUID:-$(sed -n 's/^UFS_UUID=//p' "$root/boot/$init" | head -n1)}
-    [ -n "$uuid" ] || { echo "Cannot determine the root PARTUUID." >&2; exit 1; }
-    sed "s|^UFS_UUID=.*|UFS_UUID=$uuid|" "$root/boot/$init" > "$scratch/root/init"
-    chmod 755 -- "$scratch/root/init"
-    printf 'UFS root PARTUUID: %s\n' "$uuid" >&2
-else
-    install -m 755 -- "$root/boot/$init" "$scratch/root/init"
+install -m 755 -- "$root/boot/$init" "$scratch/root/init"
+if [[ $init == init-ufs ]]; then
+    printf '%s\n' "$uuid" > "$scratch/root/rootfs.uuid"
+    chmod 644 "$scratch/root/rootfs.uuid"
+    uuid_tmp=$(mktemp "$uuid_file.XXXXXXXX")
+    install -m 644 "$scratch/root/rootfs.uuid" "$uuid_tmp"
 fi
 ln -s busybox "$scratch/root/bin/sh"
 # Normalise timestamps so two builds of the same inputs are byte-identical.
@@ -79,5 +105,9 @@ if (( force )); then
     ln -Tf -- "$scratch/initrd.gz" "$output"
 else
     ln -T -- "$scratch/initrd.gz" "$output"
+fi
+if [[ $init == init-ufs ]]; then
+    mv -fT -- "$uuid_tmp" "$uuid_file"
+    printf 'UFS root filesystem UUID: %s\n' "$uuid" >&2
 fi
 printf 'Initramfs: %s\n' "$output"

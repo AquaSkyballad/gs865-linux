@@ -19,7 +19,7 @@ Install the tools:
 
 ```sh
 sudo apt install git make gcc bc bison flex libssl-dev libelf-dev \
-    device-tree-compiler python3 kmod cpio gzip file gcc-aarch64-linux-gnu
+    device-tree-compiler python3 kmod cpio gzip file util-linux e2fsprogs gcc-aarch64-linux-gnu
 ```
 
 A source tree plus its build output takes about 10 GB; leave more room than that.
@@ -100,6 +100,8 @@ link as well.
 
 ## Build the initramfs
 
+You can build the SD variant immediately. **Prepare the [root filesystem](rootfs.md) first for UFS.** The UFS initramfs identifies the ext4 filesystem on `userdata` by its UUID, not the GPT PARTUUID. Do not reformat it for a kernel update.
+
 A **statically linked arm64 BusyBox** is needed either way. Debian's `busybox-static` package
 provides one:
 
@@ -120,7 +122,7 @@ initramfs
 ├── SD route   ./scripts/build-initramfs.sh -i init-sd         -> build/initrd-init-sd.gz
 │              uses boot/init-sd: waits for the card, mounts root.img
 └── UFS route  ./scripts/build-initramfs.sh -i init-ufs        -> build/initrd-init-ufs.gz
-               uses boot/init-ufs: mounts the UFS root by PARTUUID
+               uses boot/init-ufs: mounts internal UFS userdata by ext4 UUID
 ```
 
 The two images differ only in that init; neither falls back to the other medium.
@@ -128,8 +130,16 @@ The two images differ only in that init; neither falls back to the other medium.
 - paths are fixed (`build/busybox-aarch64`, `build/initrd-<init>.gz`); use a symlink to move them;
 - an existing artifact is **not** replaced unless `-f` is given;
 - two builds from the same inputs are byte-identical (timestamps are normalised);
-- the UFS route takes the root PARTUUID from `boot/init-ufs`; for a different unit:
-  `GS865_ROOT_PARTUUID=$(blkid -s PARTUUID -o value /dev/disk/by-partlabel/userdata) ./scripts/build-initramfs.sh -i init-ufs -f`
+- For UFS, `blkid` reads the UUID from `build/root.img`. This must be a raw ext4 filesystem, not a whole disk or an Android sparse image. If `GS865_ROOTFS_UUID` is set, it must match the image.
+- Without the image, the builder uses `GS865_ROOTFS_UUID` first, then `build/rootfs.uuid`. It fails if neither is available. A successful UFS build saves the UUID in `build/rootfs.uuid` and includes `/rootfs.uuid` in the initramfs. Keep the cache with the matching root.
+- If the root was installed directly on the board, run `sudo blkid -p -s UUID -o value /dev/disk/by-partlabel/userdata` there. On the build host, enter the UUID printed by that command and rebuild:
+
+```sh
+read -r root_uuid
+GS865_ROOTFS_UUID="$root_uuid" ./scripts/build-initramfs.sh -i init-ufs -f
+```
+
+Use the new `build/initrd-init-ufs.gz` with the matching `Image` and `gs865.dtb` in the [UFS installation steps](boot-from-ufs.md).
 
 ## Where the artifacts go
 

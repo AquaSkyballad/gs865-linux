@@ -17,7 +17,7 @@
 
 ```sh
 sudo apt install git make gcc bc bison flex libssl-dev libelf-dev \
-    device-tree-compiler python3 kmod cpio gzip file gcc-aarch64-linux-gnu
+    device-tree-compiler python3 kmod cpio gzip file util-linux e2fsprogs gcc-aarch64-linux-gnu
 ```
 
 源码树加构建产物约 10 GB，预留更多空间更稳妥。
@@ -94,11 +94,15 @@ JOBS=8 CROSS_COMPILE=aarch64-linux-gnu- ./scripts/build-kernel.sh
 
 ## 构建 initramfs
 
+SD 版可以直接构建。**UFS 版要先准备好[根文件系统](rootfs.md)**，因为启动时要匹配 `userdata` 上的 ext4 文件系统 UUID，而不是 GPT 的 PARTUUID。仅更新内核时不用重新格式化。
+
 两条路线都需要一份**静态链接的 arm64 BusyBox**。Debian 的 `busybox-static` 包里有：
 
 ```sh
 mkdir -p build
-( cd build && apt download busybox-static:arm64 )
+sudo dpkg --add-architecture arm64 && sudo apt update
+cd build && apt download busybox-static:arm64
+cd ..
 dpkg-deb -x build/busybox-static_*_arm64.deb build/busybox-arm64
 cp build/busybox-arm64/usr/bin/busybox build/busybox-aarch64
 ```
@@ -113,7 +117,7 @@ initramfs
 ├── SD 路线   ./scripts/build-initramfs.sh -i init-sd          -> build/initrd-init-sd.gz
 │             用 boot/init-sd：等卡、挂 root.img
 └── UFS 路线  ./scripts/build-initramfs.sh -i init-ufs         -> build/initrd-init-ufs.gz
-              用 boot/init-ufs：按 PARTUUID 挂 UFS 根
+              用 boot/init-ufs：按 ext4 UUID 挂载内部 UFS 的 userdata
 ```
 
 两份镜像只差这一个 init。
@@ -121,8 +125,16 @@ initramfs
 - 输入输出路径固定(`build/busybox-aarch64`、`build/initrd-<init>.gz`)，要换位置用符号链接；
 - 已存在同名产物时**不覆盖**，要替换加 `-f`；
 - 同样的输入两次构建字节一致(时间戳已归零)，便于比对；
-- UFS 路线的根 PARTUUID 来自 `boot/init-ufs`，实机不同就用环境变量覆盖：
-  `GS865_ROOT_PARTUUID=$(blkid -s PARTUUID -o value /dev/disk/by-partlabel/userdata) ./scripts/build-initramfs.sh -i init-ufs -f`
+- UFS 版用 `blkid` 读取 `build/root.img` 的 UUID。该文件必须是裸 ext4 镜像，不是整盘镜像或 Android sparse 文件。若同时设置了 `GS865_ROOTFS_UUID`，它必须与镜像一致。
+- 没有镜像时，优先使用 `GS865_ROOTFS_UUID`，否则读取 `build/rootfs.uuid`。两者都没有时构建会失败。构建成功后，UUID 会保存在 `build/rootfs.uuid` 和 initramfs 的 `/rootfs.uuid` 中。不要跨设备混用缓存。
+- 直接在板上安装根系统时，先在板上执行 `sudo blkid -p -s UUID -o value /dev/disk/by-partlabel/userdata`。在构建主机上输入输出的 UUID，重建 UFS 版：
+
+```sh
+read -r root_uuid
+GS865_ROOTFS_UUID="$root_uuid" ./scripts/build-initramfs.sh -i init-ufs -f
+```
+
+把新生成的 `build/initrd-init-ufs.gz` 与同次内核构建的 `Image` 和 `gs865.dtb` 一起交给[内部 UFS 安装步骤](boot-from-ufs.md)。
 
 ## 产物与去向
 

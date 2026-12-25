@@ -3,17 +3,23 @@
 #
 # Stages: bootstrap | packages | config | payload | net | boot | verify | all
 # Data:   rootfs/payload (text only, no binaries)
-# Usage:  --apply refreshes the running root; --target builds into a new one.
+# Usage:  --check-host checks bootstrap prerequisites without writing files.
+#         --apply refreshes the running root; --target builds into a new one.
+#         --stage boot --boot PARTITION writes only the UFS boot files.
+#         --region cn (default) uses TUNA; --region global uses Debian.
+#         --mirror and --security-mirror override the corresponding URLs.
+#         --dry-run prints the selected stages without mounting or writing.
 # Recipe and caveats: docs/en/rootfs.md, docs/zh/rootfs.md
 set -Eeuo pipefail
 
 VERSION="2.0"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Everything the script writes stays inside the repository (build/ is git-ignored).
+# Build artifacts and temporary mount points live under build/ by default.
 WORKDIR="${GS865_BUILD_DIR:-$(cd "$SELF_DIR/.." && pwd)/build}"
-mkdir -p "$WORKDIR" 2>/dev/null || WORKDIR=/mnt
 
-MIRROR="${GS865_MIRROR:-http://mirrors.aliyun.com/debian/}"
+REGION="${GS865_REGION:-cn}"
+MIRROR="${GS865_MIRROR:-}"
+SECURITY_MIRROR="${GS865_SECURITY_MIRROR:-}"
 SUITE="${GS865_SUITE:-trixie}"
 NEW_HOSTNAME="${GS865_HOSTNAME:-gs865}"
 NEW_TIMEZONE="${GS865_TIMEZONE:-UTC}"
@@ -45,7 +51,7 @@ PKGS_BASE=(systemd systemd-sysv udev kmod iproute2 procps dbus locales
 # networking
 PKGS_NET=(network-manager wpasupplicant iw rfkill wireless-regdb
           curl wget ca-certificates openssh-server
-          ethtool dnsutils traceroute mtr-tiny iperf3 netcat-openbsd socat screen
+          ethtool bind9-dnsutils traceroute mtr-tiny iperf3 netcat-openbsd socat screen
           net-tools nftables)
 # filesystems
 PKGS_FS=(dosfstools e2fsprogs exfatprogs rsync parted gdisk)
@@ -56,7 +62,7 @@ PKGS_MEDIA=(bluez pipewire pipewire-pulse pipewire-alsa wireplumber
             libspa-0.2-bluetooth mpv mpv-mpris playerctl
             python3-dbus python3-gi alsa-utils alsa-ucm-conf pulseaudio-utils)
 # firmware (from apt; the repository ships no binaries)
-PKGS_FW=(firmware-atheros firmware-qcom-soc)
+PKGS_FW=(firmware-atheros firmware-qcom-soc firmware-realtek)
 # admin / security
 PKGS_ADMIN=(sudo gnupg acl attr logrotate unattended-upgrades needrestart
             apt-listchanges watchdog fake-hwclock)
@@ -94,11 +100,11 @@ ENABLE_UNITS=(
   wpa_supplicant
   gs865-wifi-rebind
   gs865-usb-gadget
-  gs865-bt-address
+  # bluetooth.service pulls in the static gs865-bt-address service.
   bluetooth
   gs865-bt-bondable
   gs865-audio
-  fake-hwclock
+  fake-hwclock-load.service
   fake-hwclock-save.timer
   serial-getty@ttyGS0
   serial-getty@ttyMSM0
@@ -107,10 +113,20 @@ ENABLE_UNITS=(
 USER_ENABLE_UNITS=(pipewire.socket pipewire.service wireplumber.service
                    pipewire-pulse.socket pipewire-pulse.service mpris-proxy.service)
 
+# The stock kernel has no built-in firmware or compressed firmware loader.
 REQUIRED_FW=(
   usr/lib/firmware/ath11k/QCA6390/hw2.0/amss.bin
+  usr/lib/firmware/ath11k/QCA6390/hw2.0/m3.bin
+  usr/lib/firmware/ath11k/QCA6390/hw2.0/board-2.bin
   usr/lib/firmware/qca/htbtfw20.tlv
+  usr/lib/firmware/qca/htnv20.bin
   usr/lib/firmware/qcom/a650_gmu.bin
+  usr/lib/firmware/qcom/a650_sqe.fw
+  usr/lib/firmware/qcom/sm8250/a650_zap.mbn
+  usr/lib/firmware/qcom/sm8250/adsp.mbn
+  usr/lib/firmware/qcom/sm8250/cdsp.mbn
+  usr/lib/firmware/qcom/vpu/vpu20_p4.mbn
+  usr/lib/firmware/rtl_nic/rtl8168h-2.fw
 )
 
 c_r=$'\e[31m'; c_g=$'\e[32m'; c_y=$'\e[33m'; c_b=$'\e[1m'; c_0=$'\e[0m'
@@ -118,8 +134,45 @@ log()  { printf '%s==>%s %s\n' "$c_g" "$c_0" "$*"; }
 step() { printf '%s--%s %s\n' "$c_b" "$c_0" "$*"; }
 warn() { printf '%s!!%s %s\n' "$c_y" "$c_0" "$*" >&2; }
 die()  { printf '%sEE%s %s\n' "$c_r" "$c_0" "$*" >&2; exit 1; }
-run()  { if [ "$DRY_RUN" = 1 ]; then printf '   [dry] %s\n' "$*"; else "$@"; fi; }
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0; }
+
+# A chroot cannot see a host-only interpreter unless binfmt_misc pins it (F).
+check_arm64() {
+  case "$(uname -m)" in aarch64|arm64) return 0 ;; esac
+  local dir=/proc/sys/fs/binfmt_misc entry
+  if grep -qx enabled "$dir/status" 2>/dev/null; then
+    for entry in "$dir"/qemu-aarch64 "$dir"/aarch64 "$dir"/qemu-arm64; do
+      if grep -qx enabled "$entry" 2>/dev/null && grep -q '^flags:.*F' "$entry"; then
+        return 0
+      fi
+    done
+  fi
+  warn "arm64 chroot needs an enabled qemu-aarch64 binfmt_misc handler with the F flag"
+  warn "install qemu-user and qemu-user-binfmt (older hosts: qemu-user-static and binfmt-support)"
+  return 1
+}
+
+check_bootstrap_host() {
+  local missing=0
+  if ! command -v debootstrap >/dev/null; then
+    warn "install debootstrap on the build host"
+    missing=1
+  fi
+  KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
+  if [ ! -s "$KEYRING" ]; then KEYRING=/usr/share/keyrings/debian-archive-keyring.pgp; fi
+  if [ ! -s "$KEYRING" ] || [ ! -r "$KEYRING" ]; then
+    warn "install debian-archive-keyring on the build host to verify Debian Release signatures"
+    missing=1
+  fi
+  check_arm64 || missing=1
+  [ "$missing" = 0 ] || die "bootstrap prerequisites missing; see docs/en/rootfs.md or docs/zh/rootfs.md"
+}
+
+if [ "$#" = 1 ] && [ "$1" = --check-host ]; then
+  check_bootstrap_host
+  log "bootstrap prerequisites found"
+  exit 0
+fi
 
 # ------------------------------------------------------------ arguments ------
 while [ $# -gt 0 ]; do
@@ -127,7 +180,7 @@ while [ $# -gt 0 ]; do
     --target)        TARGET="${2:?}"; shift 2 ;;
     --mkfs)          DO_MKFS=1; shift ;;
     --mountpoint)    MOUNTPOINT="${2:?}"; shift 2 ;;
-    --apply)         APPLY=1; TARGET="/"; shift ;;
+    --apply)         APPLY=1; shift ;;
     --stage)         STAGES="${2:?}"; shift 2 ;;
     --boot)          BOOT_DEV="${2:?}"; shift 2 ;;
     --boot-mkfs)     BOOT_MKFS=1; shift ;;
@@ -141,7 +194,9 @@ while [ $# -gt 0 ]; do
     --hostname)      NEW_HOSTNAME="${2:?}"; shift 2 ;;
     --timezone)      NEW_TIMEZONE="${2:?}"; shift 2 ;;
     --root-password) ROOT_PASSWORD="${2:?}"; shift 2 ;;
+    --region)        REGION="${2:?}"; shift 2 ;;
     --mirror)        MIRROR="${2:?}"; shift 2 ;;
+    --security-mirror) SECURITY_MIRROR="${2:?}"; shift 2 ;;
     --suite)         SUITE="${2:?}"; shift 2 ;;
     --extra)         IFS=',' read -r -a _x <<<"${2:?}"; EXTRA_PKGS+=("${_x[@]}"); shift 2 ;;
     --with-optional) WITH_OPTIONAL=1; shift ;;
@@ -153,6 +208,19 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$STAGES" ] || STAGES="verify"
 
+# Resolve defaults after parsing so explicit URLs win in either argument order.
+case "$REGION" in
+  cn)
+    MIRROR="${MIRROR:-https://mirrors.tuna.tsinghua.edu.cn/debian/}"
+    SECURITY_MIRROR="${SECURITY_MIRROR:-https://mirrors.tuna.tsinghua.edu.cn/debian-security/}"
+    ;;
+  global)
+    MIRROR="${MIRROR:-https://deb.debian.org/debian/}"
+    SECURITY_MIRROR="${SECURITY_MIRROR:-https://security.debian.org/debian-security/}"
+    ;;
+  *) die "unknown region: $REGION (expected cn or global)" ;;
+esac
+
 if [ -z "$PAYLOAD" ]; then
   for cand in "$SELF_DIR/payload" "$SELF_DIR/rootfs/payload" /root/gs865-payload ./rootfs/payload; do
     [ -d "$cand" ] && { PAYLOAD="$cand"; break; }
@@ -160,12 +228,61 @@ if [ -z "$PAYLOAD" ]; then
 fi
 PAYLOAD="${PAYLOAD:-$SELF_DIR/rootfs-payload}"
 
-# ------------------------------------------------------- resolve target root ----
+have_stage() { case ",$STAGES," in *",$1,"*|*",all,"*) return 0 ;; esac; return 1; }
+
+# Validate the whole request before formatting or mounting either partition.
+[[ $STAGES =~ ^(bootstrap|packages|config|payload|net|boot|verify|all)(,(bootstrap|packages|config|payload|net|boot|verify|all))*$ ]] || die "invalid stages: $STAGES"
 if [ "$APPLY" = 1 ]; then
-  ROOT=""; TARGET_IS_DEV=0
+  [ -z "$TARGET" ] || die "--apply and --target are mutually exclusive"
+  have_stage bootstrap && die "bootstrap needs a new --target, not --apply"
+elif [ -z "$TARGET" ] && [ "$STAGES" != boot ]; then
+  die "either --apply or --target <device|dir> is required"
+fi
+if [ "$DO_MKFS" = 1 ]; then
+  [ -b "$TARGET" ] && have_stage bootstrap || die "--mkfs needs a partition and the bootstrap stage"
+fi
+if have_stage boot; then
+  if [ "$DO_MKFS" = 1 ] && [ -n "$BOOT_DEV" ]; then
+    die "create the root first, then rebuild init-ufs for its new UUID before writing boot files"
+  fi
+  if [ "$BOOT_MKFS" = 1 ]; then
+    [ -n "$BOOT_DEV" ] || die "--boot-mkfs requires --boot <partition>"
+  fi
+  if [ -n "$BOOT_DEV" ] && [ -n "$TARGET" ] && [ "$BOOT_DEV" -ef "$TARGET" ]; then
+    die "the root and boot partitions must be different"
+  fi
+elif [ "$BOOT_MKFS" = 1 ] || [ -n "$BOOT_DEV" ]; then
+  die "select the boot stage to use --boot or --boot-mkfs"
+fi
+if [ "$STAGES" = boot ]; then
+  [ -n "$BOOT_DEV" ] || die "specify --boot <partition>"
+  [ "$APPLY" = 0 ] && [ -z "$TARGET" ] || die "use --boot alone for the boot stage"
+fi
+if have_stage payload; then
+  [ -d "$PAYLOAD" ] || die "payload directory not found: $PAYLOAD (use --payload)"
+fi
+if [ "$DRY_RUN" = 1 ]; then
+  log "[dry] stages=$STAGES target=${TARGET:-none} apply=$APPLY mkfs=$DO_MKFS boot=${BOOT_DEV:-none} boot-mkfs=$BOOT_MKFS"
+  if [ "$APPLY" = 0 ] && { have_stage bootstrap || have_stage config; }; then
+    log "[dry] mirror=$MIRROR security-mirror=$SECURITY_MIRROR"
+  fi
+  exit 0
+fi
+[ "$(id -u)" = 0 ] || die "run this as root"
+if have_stage bootstrap; then
+  check_bootstrap_host
+elif [ "$APPLY" = 0 ] && have_stage packages; then
+  check_arm64 || die "cannot run arm64 package scripts in the target"
+fi
+
+# ------------------------------------------------------- resolve target root ----
+ROOT=""
+if [ "$STAGES" = boot ]; then
+  log "mode = UFS boot files only"
+elif [ "$APPLY" = 1 ]; then
+  log "mode = refresh the running root (/)"
 elif [ -n "${TARGET:-}" ] && [ -b "$TARGET" ]; then
   TARGET_IS_DEV=1
-  [ "$(id -u)" = 0 ] || die "mounting requires root"
   TARGET="$(readlink -f "$TARGET")"
   [ "$(lsblk -ndo TYPE "$TARGET" 2>/dev/null)" = "part" ] || \
     die "$TARGET is not a partition; name one (e.g. /dev/disk/by-partlabel/userdata), whole disks are refused"
@@ -175,38 +292,44 @@ elif [ -n "${TARGET:-}" ] && [ -b "$TARGET" ]; then
   tgt_bytes="$(blockdev --getsize64 "$TARGET" 2>/dev/null || echo 0)"
   [ "$tgt_bytes" -ge 4294967296 ] || die "$TARGET is only $((tgt_bytes/1024/1024)) MiB; at least 4 GiB is required"
   log "target $TARGET: $(lsblk -ndo SIZE,FSTYPE,LABEL,PARTLABEL "$TARGET" 2>/dev/null | tr -s ' ')"
-  MOUNTPOINT="${MOUNTPOINT:-$WORKDIR/rootfs-mnt}"
-  mkdir -p "$MOUNTPOINT"; ROOT="$MOUNTPOINT"
-  if ! mountpoint -q "$ROOT"; then
+  ROOT="${MOUNTPOINT:-$WORKDIR/rootfs-mnt}"
+  mkdir -p "$ROOT"
+  if mountpoint -q "$ROOT"; then
+    [ "$DO_MKFS" = 0 ] || die "unmount $ROOT before formatting"
+    [ "$(findmnt -nr -o MAJ:MIN -M "$ROOT")" = "$(lsblk -dnro MAJ:MIN "$TARGET")" ] || die "$ROOT is mounted from another device"
+  else
+    if findmnt -rn -S "$TARGET" >/dev/null; then die "$TARGET is already mounted elsewhere"; fi
     if [ "$DO_MKFS" = 1 ]; then
-      log "formatting $TARGET as ext4"; run mkfs.ext4 -q -L gs865-root -F "$TARGET"; DO_MKFS=0
+      log "formatting $TARGET as ext4"
+      mkfs.ext4 -q -U random -L gs865-root -F "$TARGET"
     fi
-    run mount "$TARGET" "$ROOT"
+    mount "$TARGET" "$ROOT"
   fi
 elif [ -n "${TARGET:-}" ] && [ -d "$TARGET" ]; then
-  ROOT="$TARGET"
+  ROOT="$(realpath -e -- "$TARGET")"
+  [ "$ROOT" != / ] || die "use --apply for the running root"
 else
-  die "either --apply or --target <device|dir> is required"
+  die "not a partition or directory: $TARGET"
 fi
-R() { if [ "$APPLY" = 1 ]; then echo "/$1"; else echo "$ROOT/$1"; fi; }
-have_stage() { case ",$STAGES," in *",$1,"*|*",all,"*) return 0 ;; esac; return 1; }
+R() { echo "$ROOT/$1"; }
 
-# ------------------------------------------------------------- 0. preflight --
-preflight() {
-  step "preflight"
-  [ "$(id -u)" = 0 ] || die "run this as root"
-  [ -d "$PAYLOAD" ] || die "payload directory not found: $PAYLOAD (use --payload)"
-  log "payload = $PAYLOAD (text only, no binaries)"
-  [ "$APPLY" = 1 ] && log "mode = refresh the running root (/)" || log "target root = $ROOT"
-  [ "$WITH_OPTIONAL" = 1 ] && log "including optional packages: ${PKGS_OPTIONAL[*]}"
-}
+if [ "$WITH_OPTIONAL" = 1 ]; then
+  log "including optional packages: ${PKGS_OPTIONAL[*]}"
+fi
 
 # ----------------------------------------------------------- 1. bootstrap --
 stage_bootstrap() {
   step "bootstrap: $SUITE -> $ROOT"
-  command -v debootstrap >/dev/null || { run apt-get update -qq; run apt-get install -y -qq debootstrap; }
-  [ -z "$(ls -A "$ROOT" 2>/dev/null)" ] || die "$ROOT is not empty, refusing to bootstrap"
-  run debootstrap --variant=minbase --arch=arm64 "$SUITE" "$ROOT" "$MIRROR"
+  # mkfs.ext4 creates lost+found even on a fresh filesystem.
+  local entry
+  entry=$(find "$ROOT" -mindepth 1 -maxdepth 1 ! \( -type d -name lost+found \) -print -quit)
+  if [ -z "$entry" ] && [ -d "$ROOT/lost+found" ]; then
+    entry=$(find "$ROOT/lost+found" -mindepth 1 -print -quit)
+  fi
+  [ -z "$entry" ] || die "$ROOT is not empty, refusing to bootstrap"
+  debootstrap --keyring="$KEYRING" --force-check-gpg \
+    --variant=minbase --arch=arm64 --components=main,contrib,non-free,non-free-firmware \
+    --include=ca-certificates "$SUITE" "$ROOT" "$MIRROR"
 }
 
 # ------------------------------------------------------------ 2. packages --
@@ -219,31 +342,69 @@ pkg_list() {
 }
 stage_packages() {
   step "packages: standard server set plus board dependencies (installed over apt)"
-  local pkgs; pkgs="$(pkg_list | tr '\n' ' ')"
-  if [ "$APPLY" = 1 ]; then
-    [ "$APT_UPDATE" = 1 ] && run apt-get update -qq
-    run env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $pkgs
-    return
+  local -a pkgs runner=()
+  mapfile -t pkgs < <(pkg_list)
+  if [ "$APPLY" = 0 ]; then
+    mount_chroot_fs
+    runner=(chroot "$ROOT")
   fi
-  mount_chroot_fs
-  chroot "$ROOT" /bin/bash -c "export DEBIAN_FRONTEND=noninteractive
-    [ $APT_UPDATE = 1 ] && apt-get update -qq
-    apt-get install -y -qq --no-install-recommends $pkgs"
+  if [ "$APT_UPDATE" = 1 ]; then
+    "${runner[@]}" apt-get update -qq
+  fi
+  "${runner[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${pkgs[@]}"
 }
+declare -a CHROOT_MOUNTS=()
 mount_chroot_fs() {
-  [ "$APPLY" = 1 ] && return 0
-  for d in dev dev/pts proc sys; do mkdir -p "$ROOT/$d"; done
-  mountpoint -q "$ROOT/dev"     || mount --bind /dev "$ROOT/dev"
-  mountpoint -q "$ROOT/dev/pts" || mount --bind /dev/pts "$ROOT/dev/pts"
-  mountpoint -q "$ROOT/proc"    || mount -t proc proc "$ROOT/proc"
-  mountpoint -q "$ROOT/sys"     || mount -t sysfs sys "$ROOT/sys"
+  local d
+  for d in dev dev/pts proc sys; do
+    mkdir -p "$ROOT/$d"
+    if ! mountpoint -q "$ROOT/$d"; then
+      mount --bind "/$d" "$ROOT/$d"
+      CHROOT_MOUNTS=("$ROOT/$d" "${CHROOT_MOUNTS[@]}")
+    fi
+  done
 }
-umount_chroot_fs() {
-  [ "$APPLY" = 1 ] && return 0
-  for d in sys proc dev/pts dev; do mountpoint -q "$ROOT/$d" && umount -l "$ROOT/$d" || true; done
+cleanup() {
+  local mp
+  for mp in "${CHROOT_MOUNTS[@]}"; do
+    umount "$mp" || warn "could not unmount $mp"
+  done
 }
 
 # -------------------------------------------------------------- 3. config --
+# Only probe an exact mount point, never the filesystem containing a staging directory.
+ext4_uuid() {
+  local dev=$1 uuid
+  [ "$(blkid -p -s TYPE -o value "$dev")" = ext4 ] || die "expected ext4 on $dev"
+  uuid=$(blkid -p -s UUID -o value "$dev") || die "cannot read filesystem UUID on $dev"
+  [[ $uuid =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && ${uuid//[-0]/} ]] || die "invalid filesystem UUID on $dev"
+  if [[ -v GS865_ROOTFS_UUID && ${GS865_ROOTFS_UUID,,} != "$uuid" ]]; then
+    die "GS865_ROOTFS_UUID does not match $dev"
+  fi
+  printf '%s\n' "$uuid"
+}
+
+configure_root_uuid() {
+  local dev uuid tmp
+  if [ "$TARGET_IS_DEV" = 1 ]; then
+    dev=$TARGET
+  elif mountpoint -q "$ROOT"; then
+    dev=$(findmnt -nro SOURCE -M "$ROOT")
+    [ -b "$dev" ] || die "not a mounted block filesystem: $ROOT"
+  else
+    warn "plain directory: leaving fstab and rootfs.uuid unchanged; configure the final ext4 mount"
+    return 0
+  fi
+  uuid=$(ext4_uuid "$dev")
+  mkdir -p "$WORKDIR"
+  tmp=$(mktemp "$WORKDIR/rootfs.uuid.XXXXXXXX")
+  printf '%s\n' "$uuid" > "$tmp"
+  chmod 0644 "$tmp"
+  mv -fT -- "$tmp" "$WORKDIR/rootfs.uuid"
+  printf 'UUID=%s\t/\text4\tnoatime,errors=remount-ro\t0 1\n' "$uuid" > "$ROOT/etc/fstab"
+  log "root filesystem UUID: $uuid ($WORKDIR/rootfs.uuid)"
+}
+
 stage_config() {
   step "config: hostname / hosts / fstab / apt / ssh / timezone"
   if [ "$APPLY" = 1 ]; then
@@ -255,17 +416,9 @@ stage_config() {
     cat > "$ROOT/etc/apt/sources.list" <<EOF
 deb $MIRROR $SUITE main contrib non-free non-free-firmware
 deb $MIRROR ${SUITE}-updates main contrib non-free non-free-firmware
-deb http://mirrors.aliyun.com/debian-security/ ${SUITE}-security main contrib non-free non-free-firmware
+deb $SECURITY_MIRROR ${SUITE}-security main contrib non-free non-free-firmware
 EOF
-    local puuid=""
-    [ "$TARGET_IS_DEV" = 1 ] && puuid="$(blkid -s PARTUUID -o value "$TARGET" 2>/dev/null || true)"
-    if [ -n "$puuid" ]; then
-      printf 'PARTUUID=%s\t/\text4\tnoatime,errors=remount-ro\t0 1\n' "$puuid" > "$ROOT/etc/fstab"
-      log "fstab: PARTUUID=$puuid"
-    else
-      warn "no PARTUUID available; fill in the fstab entry by hand"
-      printf '# PARTUUID=<target> / ext4 noatime,errors=remount-ro 0 1\n' > "$ROOT/etc/fstab"
-    fi
+    configure_root_uuid
     ln -sf "/usr/share/zoneinfo/$NEW_TIMEZONE" "$ROOT/etc/localtime"
     echo "$NEW_TIMEZONE" > "$ROOT/etc/timezone" 2>/dev/null || true
     printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > "$ROOT/etc/ssh/sshd_config.d/10-gs865.conf" 2>/dev/null || {
@@ -314,9 +467,10 @@ EOF
 
   step "enable units"
   local u
+  local -a ctl=(systemctl)
+  if [ "$APPLY" = 0 ]; then ctl+=(--root="$ROOT"); fi
   for u in "${ENABLE_UNITS[@]}"; do
-    if [ "$APPLY" = 1 ]; then run systemctl enable "$u" >/dev/null 2>&1 || warn "failed to enable: $u"
-    else run systemctl --root="$ROOT" enable "$u" >/dev/null 2>&1 || warn "failed to enable: $u"; fi
+    "${ctl[@]}" enable "$u" >/dev/null || warn "failed to enable: $u"
   done
   local base; if [ "$APPLY" = 1 ]; then base="/etc/systemd/user"; else base="$ROOT/etc/systemd/user"; fi
   mkdir -p "$base/default.target.wants" "$base/sockets.target.wants" "$base/pipewire.service.wants"
@@ -327,8 +481,8 @@ EOF
     ln -sf "/usr/lib/systemd/user/$u" "$base/$tgt/$u"
   done
   if [ "$APPLY" = 1 ]; then
-    run systemctl daemon-reload
-    run systemctl --user daemon-reload >/dev/null 2>&1 || true
+    systemctl daemon-reload
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
 }
 
@@ -383,11 +537,11 @@ EOF
     for old in gs865-dhcp "wpa_supplicant@$WIFI_IFACE"; do
       if systemctl is-enabled "$old" >/dev/null 2>&1 || [ -e "/etc/systemd/system/$old.service" ]; then
         warn "disabling the old network unit: $old"
-        run systemctl disable --now "$old" >/dev/null 2>&1 || true
-        case "$old" in gs865-dhcp) run rm -f /etc/systemd/system/gs865-dhcp.service ;; esac
+        systemctl disable --now "$old" >/dev/null 2>&1 || true
+        case "$old" in gs865-dhcp) rm -f /etc/systemd/system/gs865-dhcp.service ;; esac
       fi
     done
-    run systemctl restart NetworkManager || warn "restarting NetworkManager failed"
+    systemctl restart NetworkManager || warn "restarting NetworkManager failed"
     sleep 3
     nmcli -t -f RUNNING general 2>/dev/null | sed 's/^/   NM running=/'
     nmcli -t -f DEVICE,STATE device 2>/dev/null | sed 's/^/   /' | head -5
@@ -399,7 +553,7 @@ EOF
 }
 
 # ---------------------------------------------------------------- 6. boot --
-stage_boot() {
+stage_boot() (
   [ -n "$BOOT_DEV" ] || { warn "--boot not given, skipping"; return 0; }
   [ -b "$BOOT_DEV" ] || die "not a block device: $BOOT_DEV"
   BOOT_DEV="$(readlink -f "$BOOT_DEV")"
@@ -412,26 +566,34 @@ stage_boot() {
   # Inputs default to the artifacts of scripts/build-kernel.sh (build/ in the repo).
   KERNEL_IMG="${KERNEL_IMG:-$WORKDIR/kernel/artifacts/Image}"
   DTB_IMG="${DTB_IMG:-$WORKDIR/kernel/artifacts/gs865.dtb}"
-  if [ -z "$INITRD_IMG" ]; then
-    for cand in "$WORKDIR/initrd-init-ufs.gz" "$WORKDIR"/initrd-*.gz; do
-      [ -f "$cand" ] && { INITRD_IMG="$cand"; break; }
-    done
+  INITRD_IMG="${INITRD_IMG:-$WORKDIR/initrd-init-ufs.gz}"
+  [ -f "$KERNEL_IMG" ] && [ -s "$KERNEL_IMG" ] || die "kernel Image missing or empty (pass --kernel)"
+  [ -f "$INITRD_IMG" ] && [ -s "$INITRD_IMG" ] || die "UFS initramfs missing or empty (pass --initrd)"
+  [ -f "$DTB_IMG" ] && [ -s "$DTB_IMG" ] || die "dtb missing or empty (pass --dtb)"
+  # Verify the actual archive, not a cache that may belong to a newer root.
+  local root_dev=/dev/disk/by-partlabel/userdata actual embedded
+  [ -b "$root_dev" ] || die "cannot identify UFS userdata"
+  [ ! "$root_dev" -ef "$BOOT_DEV" ] || die "refusing to use userdata as the boot partition"
+  actual=$(ext4_uuid "$root_dev")
+  embedded=$(gzip -dc -- "$INITRD_IMG" | cpio -i --quiet --to-stdout rootfs.uuid) || die "cannot read rootfs.uuid from $INITRD_IMG"
+  [ "$embedded" = "$actual" ] || die "rebuild init-ufs for userdata UUID=$actual before writing boot files"
+  local mp="$WORKDIR/boot-mnt"
+  if [ "$STAGES" = boot ]; then mp="${MOUNTPOINT:-$mp}"; fi
+  mkdir -p "$mp"
+  if mountpoint -q "$mp" || findmnt -rn -S "$BOOT_DEV" >/dev/null; then
+    die "unmount $BOOT_DEV and free $mp before writing the boot partition"
   fi
-  [ -f "$KERNEL_IMG" ] || die "kernel Image not found (pass --kernel)"
-  [ -f "$INITRD_IMG" ] || die "initrd.gz not found (pass --initrd)"
-  [ -f "$DTB_IMG" ]    || die "dtb not found (pass --dtb)"
-  local mp="${MOUNTPOINT:-$WORKDIR/boot-mnt}"; mkdir -p "$mp"
   if [ "$BOOT_MKFS" = 1 ]; then
     # UFS reports 4K logical blocks: ABL only reads FAT16 with 4096-byte logical sectors
     log "formatting $BOOT_DEV as FAT16 with 4096-byte logical sectors"
-    run umount "$mp" 2>/dev/null || true
-    run mkfs.vfat -F 16 -S 4096 -n GS865UF "$BOOT_DEV"
+    mkfs.vfat -F 16 -S 4096 -n GS865UF "$BOOT_DEV"
   fi
-  mountpoint -q "$mp" || run mount "$BOOT_DEV" "$mp"
-  run mkdir -p "$mp/extlinux" "$mp/loader"
-  run install -m 0755 "$KERNEL_IMG" "$mp/Image"
-  run install -m 0755 "$INITRD_IMG" "$mp/initrd.gz"
-  run install -m 0755 "$DTB_IMG"    "$mp/$(basename "$DTB_IMG")"
+  mount -t vfat "$BOOT_DEV" "$mp"
+  trap 'umount "$mp"' EXIT
+  mkdir -p "$mp/extlinux" "$mp/loader"
+  install -m 0755 "$KERNEL_IMG" "$mp/Image"
+  install -m 0755 "$INITRD_IMG" "$mp/initrd.gz"
+  install -m 0755 "$DTB_IMG"    "$mp/$(basename "$DTB_IMG")"
   cat > "$mp/extlinux/extlinux.conf" <<EOF
 DEFAULT gs865
 LABEL gs865
@@ -441,9 +603,11 @@ LABEL gs865
     APPEND console=tty0 console=ttyMSM0,115200n8 root=/dev/ram0 rw
 EOF
   printf 'default gs865\ntimeout 5\n' > "$mp/loader/loader.conf"
-  run sync; ls -l "$mp" | sed 's/^/   /'
-  run umount "$mp" 2>/dev/null || true
-}
+  sync
+  ls -l "$mp" | sed 's/^/   /'
+  umount "$mp"
+  trap - EXIT
+)
 
 # -------------------------------------------------------------- 7. verify --
 stage_verify() {
@@ -452,12 +616,12 @@ stage_verify() {
   chk() { local d="$1"; shift; if "$@" >/dev/null 2>&1; then printf '   %s[ok]%s %s\n' "$c_g" "$c_0" "$d"
           else printf '   %s[--]%s %s\n' "$c_r" "$c_0" "$d"; fail=$((fail+1)); fi; }
   step "packages"
-  local p
+  local p admindir
+  admindir=$(R var/lib/dpkg)
   while read -r p; do
-    if [ "$APPLY" = 1 ]; then
-      dpkg -s "$p" >/dev/null 2>&1 || { printf '   %s[--]%s missing package: %s\n' "$c_r" "$c_0" "$p"; fail=$((fail+1)); }
-    else
-      [ -e "$ROOT/var/lib/dpkg/info/$p.list" ] || { printf '   %s[--]%s missing package: %s\n' "$c_r" "$c_0" "$p"; fail=$((fail+1)); }
+    if [ "$(dpkg-query --admindir="$admindir" -W -f='${db:Status-Status}' "$p" 2>/dev/null)" != installed ]; then
+      printf '   %s[--]%s missing package: %s\n' "$c_r" "$c_0" "$p"
+      fail=$((fail+1))
     fi
   done < <(pkg_list)
   step "board files"
@@ -465,19 +629,21 @@ stage_verify() {
   for f in "${REQUIRED_FILES[@]}"; do
     [ -e "$(R "$f")" ] || { printf '   %s[--]%s missing file: %s\n' "$c_r" "$c_0" "$f"; fail=$((fail+1)); }
   done
-  step "firmware (from apt)"
+  step "firmware (uncompressed files for the stock kernel)"
+  local path
   for f in "${REQUIRED_FW[@]}"; do
-    [ -e "$(R "$f")" ] || { printf '   %s[--]%s missing firmware: %s\n' "$c_r" "$c_0" "$f"; fail=$((fail+1)); }
+    path=$(R "$f")
+    if [ ! -f "$path" ] || [ ! -s "$path" ]; then
+      printf '   %s[--]%s missing or empty firmware: %s\n' "$c_r" "$c_0" "$f"
+      fail=$((fail+1))
+    fi
   done
   step "unit enabled"
   local u
+  local -a ctl=(systemctl)
+  if [ "$APPLY" = 0 ]; then ctl+=(--root="$ROOT"); fi
   for u in "${ENABLE_UNITS[@]}"; do
-    if [ "$APPLY" = 1 ]; then
-      systemctl is-enabled "$u" >/dev/null 2>&1 || { printf '   %s[--]%s not enabled: %s\n' "$c_r" "$c_0" "$u"; fail=$((fail+1)); }
-    else
-      ls "$ROOT"/etc/systemd/system/*.wants/"$u" >/dev/null 2>&1 || \
-        printf '   %s[--]%s possibly not enabled: %s\n' "$c_y" "$c_0" "$u"
-    fi
+    chk "enabled: $u" "${ctl[@]}" is-enabled "$u"
   done
   step "user units"
   local base="/etc/systemd/user"; [ "$APPLY" = 1 ] || base="$ROOT/etc/systemd/user"
@@ -500,15 +666,15 @@ stage_verify() {
 }
 
 # ------------------------------------------------------------- main flow ----
-preflight
+trap cleanup EXIT
 have_stage bootstrap && stage_bootstrap
 have_stage packages  && stage_packages
 have_stage config    && stage_config
 have_stage payload   && stage_payload
 have_stage net       && stage_net
 have_stage boot      && stage_boot
-have_stage verify    && { set +e; stage_verify; rc=$?; set -e; }
-umount_chroot_fs
+rc=0
+if have_stage verify; then stage_verify || rc=$?; fi
 [ "$TARGET_IS_DEV" = 1 ] && log "target $TARGET is still mounted at $ROOT"
 log "done: $VERSION"
 exit ${rc:-0}

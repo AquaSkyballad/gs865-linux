@@ -47,7 +47,16 @@
 
 ## 板端服务
 
-仓库本身不含 systemd 单元；下面这些位于板端根文件系统，按需安装。它们是可选组件，缺少也能启动，但会缺少对应行为。
+`rootfs/payload/` 提供 USB 串口、Wi-Fi、蓝牙和音频服务。手工制作 SD 根镜像时，`mmdebstrap` 不会安装这些服务。若要通过 USB 串口登录，先在 chroot 中用 `passwd` 设置密码，退出 chroot 后、卸载镜像前，在仓库根目录执行：
+
+```sh
+mountpoint -q /mnt/gs865-root &&
+    sudo install -Dm755 rootfs/payload/usr/local/sbin/gs865-usb-gadget /mnt/gs865-root/usr/local/sbin/gs865-usb-gadget &&
+    sudo install -Dm644 rootfs/payload/etc/systemd/system/gs865-usb-gadget.service /mnt/gs865-root/etc/systemd/system/gs865-usb-gadget.service &&
+    sudo systemctl --root=/mnt/gs865-root enable gs865-usb-gadget.service serial-getty@ttyGS0.service
+```
+
+以下时间服务按需另装，不是启动前提。
 
 | 单元或路径 | 作用 | 是否必需 |
 | --- | --- | --- |
@@ -58,12 +67,14 @@
 
 ## 外设固件
 
-把固件放进根文件系统的 `/lib/firmware/`。通用文件取自 Debian 固件包，板级文件取自厂商软件：
+SD 和 UFS 使用同一份固件清单。Debian 13 的 `non-free-firmware` 组件提供 `firmware-atheros`、`firmware-qcom-soc` 和 `firmware-realtek`。以下路径相对于目标根的 `/lib/firmware/`：
 
-- 有线网络：`rtl_nic/rtl8168h-2.fw`(Debian `firmware-realtek`)。
-- Wi-Fi：`ath11k/QCA6390/hw2.0/` 下的 `amss.bin`、`m3.bin` 及匹配的板级数据。
+- 有线网络：`rtl_nic/rtl8168h-2.fw`。
+- Wi-Fi：`ath11k/QCA6390/hw2.0/` 下的 `amss.bin`、`m3.bin` 和 `board-2.bin`。板级数据须匹配设备。
+- 蓝牙：`qca/htbtfw20.tlv`、`qca/htnv20.bin`。
 - GPU：`qcom/a650_sqe.fw`、`qcom/a650_gmu.bin`、`qcom/sm8250/a650_zap.mbn`。
-- 音频：`qcom/sm8250/adsp.mbn`。
+- 音频与计算 DSP：`qcom/sm8250/adsp.mbn`、`qcom/sm8250/cdsp.mbn`。
+- Iris 视频编解码：`qcom/vpu/vpu20_p4.mbn`。
 
 ## 注意
 

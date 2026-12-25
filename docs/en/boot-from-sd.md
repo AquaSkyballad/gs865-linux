@@ -62,9 +62,16 @@ seems to handle fragmented files poorly, which is also why the write order above
 
 ## Board-side services
 
-The repository does not ship systemd units; the ones below live on the board's root filesystem
-and are installed as needed. They are optional: the board boots without them, but the
-corresponding behaviour is missing.
+`rootfs/payload/` provides services for USB serial, Wi-Fi, Bluetooth and audio. `mmdebstrap` does not install them when building an SD image by hand. For USB serial login, set a password with `passwd` in the chroot. After leaving the chroot and before unmounting the image, run the following from the repository root:
+
+```sh
+mountpoint -q /mnt/gs865-root &&
+    sudo install -Dm755 rootfs/payload/usr/local/sbin/gs865-usb-gadget /mnt/gs865-root/usr/local/sbin/gs865-usb-gadget &&
+    sudo install -Dm644 rootfs/payload/etc/systemd/system/gs865-usb-gadget.service /mnt/gs865-root/etc/systemd/system/gs865-usb-gadget.service &&
+    sudo systemctl --root=/mnt/gs865-root enable gs865-usb-gadget.service serial-getty@ttyGS0.service
+```
+
+The following time services are optional and installed separately.
 
 | Unit or path | Purpose | Required |
 | --- | --- | --- |
@@ -77,13 +84,14 @@ After installing the RTC service, compare
 
 ## Peripheral firmware
 
-Firmware goes into `/lib/firmware/` on the root filesystem. Generic files come from the Debian
-firmware packages, board files from the vendor software:
+SD and UFS use the same firmware list. Debian 13 provides `firmware-atheros`, `firmware-qcom-soc` and `firmware-realtek` in the `non-free-firmware` component. Paths below are relative to `/lib/firmware/` on the target root:
 
-- Ethernet: `rtl_nic/rtl8168h-2.fw` (Debian `firmware-realtek`).
-- Wi-Fi: `amss.bin`, `m3.bin` and the matching board data under `ath11k/QCA6390/hw2.0/`.
+- Ethernet: `rtl_nic/rtl8168h-2.fw`.
+- Wi-Fi: `amss.bin`, `m3.bin` and `board-2.bin` under `ath11k/QCA6390/hw2.0/`. The board data must match the device.
+- Bluetooth: `qca/htbtfw20.tlv`, `qca/htnv20.bin`.
 - GPU: `qcom/a650_sqe.fw`, `qcom/a650_gmu.bin`, `qcom/sm8250/a650_zap.mbn`.
-- Audio: `qcom/sm8250/adsp.mbn`.
+- Audio and compute DSPs: `qcom/sm8250/adsp.mbn`, `qcom/sm8250/cdsp.mbn`.
+- Iris video codec: `qcom/vpu/vpu20_p4.mbn`.
 
 ## Caveats
 
