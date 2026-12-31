@@ -10,4 +10,4 @@
 | GPIO | 4 | Voltage (3.3 V / 1.8 V) and physical form undocumented |
 | PWM | 1 | Channel and frequency range undocumented |
 
-On common SKUs the circuitry for these expansion lines is unpopulated. This section still needs to be filled in.
+Common models lack components for the expansion circuits. See [Before modifying the board](../../hardware-mods/README.md).

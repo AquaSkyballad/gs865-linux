@@ -15,7 +15,7 @@ Main compute blocks on the SoC:
 
 | Block | Notes |
 | --- | --- |
-| GPU | Adreno 650 (GMU/microcode firmware `a650_gmu.bin`, `a650_sqe.fw`, `a650_zap.mbn`) |
+| GPU | Adreno 650 ([microcode and firmware](../firmware/README.md)) |
 | Hexagon DSP | 698, hosts LPASS audio, ADSP compute and CDSP |
 | NPU | 230, vendor rates the whole box at roughly 15 TOPS |
 | ISP | Spectra 480 |
@@ -30,7 +30,6 @@ Main compute blocks on the SoC:
 | --- | --- |
 | `0x8000_0000` | `0x3B80_0000` |
 | `0xC000_0000` | `0x1_C000_0000` |
-
 
 ## Notes
 

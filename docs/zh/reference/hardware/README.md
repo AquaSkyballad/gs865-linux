@@ -28,7 +28,7 @@
 | 千兆 RJ45 | 2(设计) | 10/100/1000 自适应；**常见型号只装配一路** |
 | RS232 | 1 | DB9 公头，标准 RS-232 电平, **常见型号不装配** |
 | RS485 | 1 | 3pin端口，**常见型号不装配** |
-| 3.5 mm 耳机输出 | 1 | 耳机/耳麦输出 |
+| 3.5 mm 耳机口 | 1 | CTIA 美标四线（TRRS），立体声输出和耳麦麦克风输入 |
 | 3.5mm 麦克风输入 | 1 | 外接麦克风 |
 | Nano SIM | 1 | 配 M.2 蜂窝 模组使用 |
 | M.2 B-key(USB3)| 1 | 位于主板上，可安装蜂窝模块 |
@@ -47,8 +47,9 @@
 | [音频](audio.md) | WCD9385、SoundWire、WSA881x 功放、3.5 mm、HDMI 音频 |
 | [网络](network.md) | QCA6391(Wi-Fi 6 + BT 5.1)、RTL8111H、天线、SIM |
 | [USB](usb.md) | dwc3 控制器、GL3523 Hub、Type-C OTG、5 V 供电 |
-| [分区表](../boot/partitions.md) | 6 个 LUN、97 个分区的类型 GUID、位置与重建工具（实验性） |
 | [存储](storage.md) | UFS 3.1、microSD、槽位与分区概览 |
 | [串口](serial.md) | RS232、RS485、调试 UART 与电平 |
 | [扩展 IO](expansion-io.md) | I2C / GPIO / PWM |
 | [温度传感](thermal.md) | SoC TSENS、PMIC ADC、外部热敏通道 |
+
+相关资料：[硬件改装前检查](../../hardware-mods/README.md) · [分区布局](../boot/partitions.md) · [外设固件](../firmware/README.md) · [Linux 适配](../linux/README.md)。

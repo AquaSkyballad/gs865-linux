@@ -28,7 +28,7 @@ This page documents the hardware of the AidBox GS865, module by module.
 | Gigabit RJ45 | 2 (design) | 10/100/1000; **common SKUs populate only one** |
 | RS232 | 1 | DB9 male, standard RS-232 levels, **not populated on common SKUs** |
 | RS485 | 1 | 3-pin terminal, **not populated on common SKUs** |
-| 3.5 mm headphone output | 1 | Headphone / headset output |
+| 3.5 mm headset jack | 1 | CTIA 4-pole (TRRS), stereo output and headset microphone input |
 | 3.5 mm microphone input | 1 | External microphone |
 | Nano SIM | 1 | Used with the M.2 cellular module |
 | M.2 B-key (USB 3) | 1 | On the main board, accepts a cellular module |
@@ -47,8 +47,9 @@ This page documents the hardware of the AidBox GS865, module by module.
 | [Audio](audio.md) | WCD9385, SoundWire, WSA881x amplifiers, 3.5 mm, HDMI audio |
 | [Network](network.md) | QCA6391 (Wi-Fi 6 + BT 5.1), RTL8111H, antennas, SIM |
 | [USB](usb.md) | dwc3 controllers, GL3523 hub, Type-C OTG, 5 V rail |
-| [Partition table](../boot/partitions.md) | 6 LUNs, 97 partitions: type GUIDs, positions, rebuild tool (experimental) |
 | [Storage](storage.md) | UFS 3.1, microSD, slots and partitions |
 | [Serial](serial.md) | RS232, RS485, debug UART and voltage levels |
 | [Expansion IO](expansion-io.md) | I2C / GPIO / PWM |
 | [Thermal](thermal.md) | SoC TSENS, PMIC ADC, external thermistor channels |
+
+Related: [Hardware modifications](../../hardware-mods/README.md) · [Partition layout](../boot/partitions.md) · [Peripheral firmware](../firmware/README.md) · [Linux support](../linux/README.md).

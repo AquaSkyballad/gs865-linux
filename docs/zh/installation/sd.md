@@ -1,83 +1,86 @@
-# 从 SD 卡启动
+# 4. 制作 Debian 启动 SD 卡
 
 [English](../../en/installation/sd.md)
 
-本指南说明让 GS865 从 SD 卡启动 Linux 需要准备哪些文件、补丁和板端服务。前提是设备已刷入 [OpenABL](openabl.md)，并已按[构建指南](build.md)得到配套的内核与模块。
+接着第 3 节，在 **Linux 主机的 `gs865-linux` 仓库根目录**执行。启动文件和 Debian 都放在卡上，保留内部 Android 系统。首次使用请先完成[安装前准备和构建](../getting-started.md)。
 
-## 需要的文件
+## 4.1 准备 SD 启动文件
 
-| 产物 | 来源 | 去向 |
-| --- | --- | --- |
-| `Image` | `scripts/build-kernel.sh` | SD 卡第一分区根目录 |
-| `gs865.dtb` | 同上 | SD 卡第一分区根目录 |
-| `initrd.gz` | `scripts/build-initramfs.sh` | SD 卡第一分区根目录 |
-| `modules/lib/modules/<内核版本>/` | 同上(与 `Image` 同一次构建) | 根文件系统的 `/lib/modules/` |
-| `root.img` | 见[制作根文件系统](rootfs.md) | SD 卡第二分区根目录 |
+安装需要的工具。
 
-内核与模块必须来自同一次构建，版本号不一致会在启动后丢掉显示、音频和网络驱动。
+```sh
+sudo apt install mmdebstrap debian-archive-keyring e2fsprogs dosfstools kmod
+sudo apt install qemu-user qemu-user-binfmt # 原生 arm64 主机跳过这行
+./scripts/build-initramfs.sh -i init-sd
+```
 
-## SD 卡布局
+## 4.2 制作卡上的 Debian 根镜像
 
-写入SD卡前需要分区/格式化，如果卡里面有文件请先备份。
+整段一起执行，按 `passwd` 提示给 `root` 设置密码。生成的 `build/sd/root.img` 已包含同次构建的模块和 USB 串口服务。服务会自动以 `root` 登录，只将 USB-C 调试口接到可信主机。已有同名镜像时先移走保留。
 
-使用 MBR 分区表，分两个区，第一个是FAT32格式的启动分区，第二个是exFAT格式的根分区，把 FAT32 分区标为活动分区。第一分区建议1GB，剩下的分给第二分区。
+```sh
+(
+    set -eu
+    image=build/sd/root.img
+    mkdir -p build/sd
+    test ! -e "$image" && test ! -L "$image" || exit 1
+    krel=$(cat build/kernel/build/include/config/kernel.release)
+    test -s "build/kernel/artifacts/modules/lib/modules/$krel/modules.dep"
+    truncate -s 6G "$image"
+    mkfs.ext4 -L gs865-root "$image"
+    mp=$(mktemp -d "$PWD/build/sd-root.XXXXXXXX")
+    sudo mount -o loop "$image" "$mp"
+    trap 'sudo umount "$mp" && rmdir "$mp"' EXIT
+    sudo mmdebstrap --architectures=arm64 \
+        --components=main,contrib,non-free-firmware \
+        --include=systemd,systemd-sysv,udev,kmod,ca-certificates,openssh-server,alsa-utils,iw,rfkill,network-manager,sudo \
+        --include=firmware-atheros,firmware-qcom-soc,firmware-realtek \
+        trixie "$mp" \
+        'deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie main contrib non-free-firmware' \
+        'deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie-updates main contrib non-free-firmware' \
+        'deb https://mirrors.tuna.tsinghua.edu.cn/debian-security/ trixie-security main contrib non-free-firmware'
+    sudo chroot "$mp" passwd root
+    sudo mkdir -p "$mp/lib/modules"
+    sudo cp -a "build/kernel/artifacts/modules/lib/modules/$krel" "$mp/lib/modules/"
+    sudo depmod -b "$mp" "$krel"
+    sudo install -Dm755 rootfs/payload/usr/local/sbin/gs865-usb-gadget "$mp/usr/local/sbin/gs865-usb-gadget"
+    sudo install -Dm644 rootfs/payload/etc/systemd/system/gs865-usb-gadget.service "$mp/etc/systemd/system/gs865-usb-gadget.service"
+    sudo systemctl --root="$mp" enable gs865-usb-gadget.service serial-getty@ttyGS0.service
+    sudo umount "$mp"
+    trap - EXIT
+    rmdir "$mp"
+    e2fsck -fn "$image"
+)
+```
+
+等 `e2fsck` 检查通过再写卡。这个精简系统只安装了仓库里的 USB 串口服务，其他板级服务见 [Linux 适配](../reference/linux/README.md)。
+
+## 4.3 分区和格式化
+
+> [!CAUTION]
+> **格式化会清空 SD 卡，操作前务必先备份卡内文件。**
+
+使用 MBR 分区表，分两个区。第一分区建议 1 GB，格式化为 FAT32 并标为活动分区。剩下的空间分给第二分区，格式化为 exFAT。
 
 | 分区 | 格式 | 内容 |
 | --- | --- | --- |
 | 第一分区(启动) | FAT32，4 KiB 簇 | `Image`、`gs865.dtb`、`initrd.gz`、`extlinux/extlinux.conf` |
-| 第二分区(根文件系统) | exFAT | `root.img`：包含 Debian arm64 的 ext4 文件系统镜像，制作见[制作根文件系统](rootfs.md) |
+| 第二分区（根文件系统） | exFAT | `root.img`，预留至少 6 GiB |
 
-写入顺序有讲究：从空分区开始先写 `Image`，再写设备树、initramfs 和启动配置。卡上文本文件用 LF 换行；`extlinux.conf` 的文件名与字段大小写都要与仓库中构建得到的一致。
+从空的第一分区开始。卡上文本文件用 LF 换行；`extlinux.conf` 的文件名与字段大小写都要与仓库中构建得到的一致。
 
-## 启动流程
+## 4.4 复制文件并启动
 
-1. OpenABL 从第一分区读 `extlinux/extlinux.conf`，加载 `Image`、`initrd.gz`、`gs865.dtb`，cmdline 为 `console=tty0 console=ttyMSM0,115200n8 root=/dev/ram0 rw`；
-2. `root=/dev/ram0` 表示根先由 initramfs 提供，`boot/init-sd` 在 initramfs 里运行；
-3. `boot/init-sd` 安装 BusyBox 命令，挂载 `proc`/`sys`/`dev`，最多等待 40 秒让 SD 控制器枚举出 `/dev/mmcblk0p2`；
-4. 依次尝试把第二分区按 exFAT、ext4 挂载，再把其中的 `root.img` 以 loop 方式挂到 `/newroot`；第一分区作为 vfat 是后备路径；
-5. 成功后把 `/dev`、`/proc`、`/sys` 和承载 `root.img` 的挂载点移入新根，执行 `switch_root` 启动 Debian。
+按下表顺序把文件复制到卡上，第一分区的 `extlinux/` 目录需要新建。
 
-任何一步失败都会打印 `GS865 init: ...` 并落到 shell，便于在串口上排查。
+| 主机文件 | 卡上位置 |
+| --- | --- |
+| `build/kernel/artifacts/Image` | 第一分区 `/Image` |
+| `build/kernel/artifacts/gs865.dtb` | 第一分区 `/gs865.dtb` |
+| `build/initrd-init-sd.gz` | 第一分区 `/initrd.gz`（改名） |
+| `boot/extlinux/extlinux.conf` | 第一分区 `/extlinux/extlinux.conf` |
+| `build/sd/root.img` | 第二分区 `/root.img` |
 
-如果观察到设备的BOOT灯像心跳一样有规律的闪烁，就表明启动成功了。
-
-## 疑难杂症
-
-若发现设备启动失败，可尝试格式化SD BOOT分区后重新写入，因为OpenABL似乎不能很好的处理文件碎片(这也是前文对写入顺序要求的原因)。
-
-## 板端服务
-
-`rootfs/payload/` 提供 USB 串口、Wi-Fi、蓝牙和音频服务。手工制作 SD 根镜像时，`mmdebstrap` 不会安装这些服务。若要通过 USB 串口登录，先在 chroot 中用 `passwd` 设置密码，退出 chroot 后、卸载镜像前，在仓库根目录执行：
-
-```sh
-mountpoint -q /mnt/gs865-root &&
-    sudo install -Dm755 rootfs/payload/usr/local/sbin/gs865-usb-gadget /mnt/gs865-root/usr/local/sbin/gs865-usb-gadget &&
-    sudo install -Dm644 rootfs/payload/etc/systemd/system/gs865-usb-gadget.service /mnt/gs865-root/etc/systemd/system/gs865-usb-gadget.service &&
-    sudo systemctl --root=/mnt/gs865-root enable gs865-usb-gadget.service serial-getty@ttyGS0.service
-```
-
-以下时间服务按需另装，不是启动前提。
-
-| 单元或路径 | 作用 | 是否必需 |
-| --- | --- | --- |
-| `gs865-rtc-restore.service` | 开机把 PM8150 RTC 的硬件计数恢复到系统时间，再交给 NTP | 建议：否则每次断电后时间跳变 |
-| `systemd-timesyncd` | 联网后校正时间(Debian 自带，需保证在 RTC 恢复之后运行) | 建议 |
-
-安装 RTC 服务后可用 `journalctl -b -u gs865-rtc-restore.service -u systemd-timesyncd -o short-monotonic` 与 `/sys/class/rtc/rtc0/since_epoch` 对照，确认恢复发生在 NTP 之前。
-
-## 外设固件
-
-SD 和 UFS 使用同一份固件清单。Debian 13 的 `non-free-firmware` 组件提供 `firmware-atheros`、`firmware-qcom-soc` 和 `firmware-realtek`。以下路径相对于目标根的 `/lib/firmware/`：
-
-- 有线网络：`rtl_nic/rtl8168h-2.fw`。
-- Wi-Fi：`ath11k/QCA6390/hw2.0/` 下的 `amss.bin`、`m3.bin` 和 `board-2.bin`。板级数据须匹配设备。
-- 蓝牙：`qca/htbtfw20.tlv`、`qca/htnv20.bin`。
-- GPU：`qcom/a650_sqe.fw`、`qcom/a650_gmu.bin`、`qcom/sm8250/a650_zap.mbn`。
-- 音频与计算 DSP：`qcom/sm8250/adsp.mbn`、`qcom/sm8250/cdsp.mbn`。
-- Iris 视频编解码：`qcom/vpu/vpu20_p4.mbn`。
-
-## 注意
-
-- 保留 Android 存储分区；需要回 Android 时关机拔卡，再从 OpenABL 选择 Android 启动项。
-- 换启动拓扑只改第一分区 `extlinux.conf` 的 `FDT` 一行，不改卡结构。
-- 不要把内核直接 `cp` 进已有文件系统的空闲簇：有可能出现但 OpenABL 读不出来的情况，重新格式化后一次写入即正常。可用“格式化 + 写入 + 校验”一步到位的脚本，或每次重写前先清空启动分区。
+等写入完成，安全弹出，关机插卡。**第 5 节：[首次登录并核对启动介质](first-boot.md)。** 要保留 Android，请勿继续安装到 UFS。
+> [!NOTE]
+> 受限于 OpenABL 并不能在 GS865 上正确处理 USB 设备，目前还不能在 OpenABL 阶段通过键盘调整启动设置。

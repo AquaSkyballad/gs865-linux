@@ -5,6 +5,7 @@
 The UFS holds 6 LUNs with 97 partitions. Type GUIDs, names, start positions and
 factory attributes come from the vendor firmware and follow the GPT slot order.
 
+> [!CAUTION]
 > **Experimental**: the table and the rebuild tool have only been checked against
 > 128 GB units. They are not validated on other machines, other capacities or a
 > damaged partition table. Writing a partition table is high risk: back up first
@@ -60,7 +61,13 @@ python3 scripts/make-gpt.py verify --lun 4 --sectors 524288 \
     --disk-guid 91a83f8e371416d1e252987309d0883e --file gpt4.bin
 ```
 
-The LUN size in 4096-byte sectors is what `blockdev --getsz /dev/sdX` reports.
+For `--sectors`, divide the LUN size in bytes (`blockdev --getsize64 /dev/sdX`) by 4096. Do not use the raw output of `blockdev --getsz /dev/sdX`: it counts 512-byte units.
+
+## Android partitions affected by UFS installation
+
+Recovery has its own kernel. To prevent Android or Recovery from formatting the Debian root partition (`userdata`), both UFS installers first clear `boot_a`, `boot_b`, `recovery_a` and `recovery_b`. Preparing an SD card alone does not do this.
+
+`super` (6 GiB) holds Android dynamic partitions. UFS installation preserves it and does not configure swap there. If you repurpose it for swap or storage, restoring Android requires a matching `super` image. The partition backup tool excludes `super` and `userdata`.
 
 ## LUN summary
 

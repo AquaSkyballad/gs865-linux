@@ -24,11 +24,11 @@ PMICs enumerated on the live SPMI bus (device tree and runtime agree):
 | PM8150B | `2`, `3` | Charging, Type-C/PD (`typec@1500`), VBUS (`usb-vbus-regulator@1100`), fuel gauge |
 | PM8150L | `4`, `5` | Analog and LDO rails (camera, display) |
 
-Present only in the vendor device tree, not enumerated on this unit:
+Present only in the vendor device tree, not enumerated on the board:
 
 | PMIC | SPMI address | Notes |
 | --- | --- | --- |
-| PM8009 | `a`, `b` | Auxiliary LDO/SMPS; the vendor DT declares two parts, nothing answers on this unit's SPMI bus |
+| PM8009 | `a`, `b` | Auxiliary LDO/SMPS; the vendor DT declares two parts, nothing answers on the board's SPMI bus |
 | pmxprairie | `8`, `9` | Two more parts in the vendor DT; role unknown |
 
 *Note: a node in the device tree does not mean the function exists on the board.*

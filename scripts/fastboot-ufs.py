@@ -23,6 +23,8 @@ SPARSE = 'gs865-rootfs.sparse.img'
 SUMS = 'SHA256SUMS'
 MIB = 1024 * 1024
 BOOT_SIZE = 128 * MIB
+ANDROID_IMAGES = {'boot_a': 96 * MIB, 'boot_b': 96 * MIB,
+                  'recovery_a': 100 * MIB, 'recovery_b': 100 * MIB}
 BLOCK = 4096
 CHUNK = 4 * MIB
 
@@ -210,28 +212,41 @@ def preflight(serial, size):
     require(number('max-download-size') >= 512 * MIB, 'Download limit below 512 MiB')
     require(number('partition-size:vm-system_a') == BOOT_SIZE, 'Unexpected vm-system_a size')
     require(number('partition-size:userdata') >= size, 'Expanded image exceeds userdata')
+    for partition, expected in ANDROID_IMAGES.items():
+        require(number('partition-size:' + partition) == expected, f'Unexpected {partition} size')
 
 
 def flash(folder, serial, size):
     require(sys.stdin.isatty(), 'Flashing requires an interactive terminal')
-    print(f'WARNING: replacing userdata and vm-system_a on {serial} destroys existing data.')
-    print('Confirm this is a GS865 and that you have backups and a recovery method.')
-    phrase = 'FLASH ' + serial
+    print(f'WARNING: GS865 {serial}: erase Android boot and recovery on BOTH slots:')
+    print(', '.join(ANDROID_IMAGES))
+    print('Then overwrite userdata and vm-system_a. All existing user data will be lost.')
+    print('Confirm the board, active slot a, verified backups and an independent recovery method.')
+    phrase = 'ERASE AND FLASH ' + serial
     require(input(f'Type {phrase} to continue: ') == phrase, 'Cancelled')
     require(verify(folder) == size, 'Image size changed')
+    # Recovery has its own kernel. Disable both paths before repurposing /data.
+    for partition in ANDROID_IMAGES:
+        preflight(serial, size)
+        print(f'Erasing {partition} on {serial}...', flush=True)
+        result = subprocess.run(['fastboot', '-s', serial, 'erase', partition],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(result.stdout, end='', flush=True)
+        require(result.returncode == 0 and 'FAILED' not in result.stdout and
+                re.search(r'\bOKAY\b', result.stdout), f'Erase not acknowledged: {partition}')
     for partition, name in [('userdata', SPARSE), ('vm-system_a', BOOT)]:
         preflight(serial, size)
         print(f'Flashing {partition} on {serial}. Do not disconnect power or USB.', flush=True)
         # A sparse write can take several minutes without a progress update.
         subprocess.run(['fastboot', '-s', serial, '-S', '512M', 'flash', partition,
                         folder / name], check=True)
-    print('Both writes acknowledged. No readback or reboot performed.')
+    print('Four erases and both writes acknowledged. No readback or reboot performed.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('action', choices=['pack', 'verify', 'check', 'flash'],
-                        help='pack on Linux, verify offline, check a device, or flash both images')
+                        help='pack on Linux, verify offline, check a device, or erase Android boot/recovery on both slots and flash both images')
     parser.add_argument('--images', type=Path, default=BUILD / 'fastboot',
                         help='image pair directory (default: build/fastboot)')
     parser.add_argument('--serial', help='USB serial from fastboot devices; required for check/flash')

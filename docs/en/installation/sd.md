@@ -1,28 +1,64 @@
-# Boot from an SD card
+# 4. Prepare a Debian boot card
 
 [简体中文](../../zh/installation/sd.md)
 
-This guide lists what the GS865 needs in order to boot Linux from an SD card: the files, the
-patches and the board-side services. It assumes the device already runs
-[OpenABL](openabl.md) and that the matching kernel and modules were built with the
-[build guide](build.md).
+Continue from section 3 in the **`gs865-linux` repository root on the Linux host**. Both Debian and the boot files go on the card, keeping the internal Android system. For a first installation, [complete the preparation and build](../getting-started.md) first.
 
-## Files you need
+## 4.1 Prepare the SD boot files
 
-| Artifact | Comes from | Goes to |
-| --- | --- | --- |
-| `Image` | `scripts/build-kernel.sh` | Root of the first SD card partition |
-| `gs865.dtb` | same | Root of the first SD card partition |
-| `initrd.gz` | `scripts/build-initramfs.sh` | Root of the first SD card partition |
-| `modules/lib/modules/<kernel version>/` | same build as `Image` | `/lib/modules/` on the root filesystem |
-| `root.img` | see [Root filesystem](rootfs.md) | Root of the second SD card partition |
+Skip the second line (QEMU) on native arm64 hosts.
 
-The kernel and its modules must come from the same build; mismatched versions lose the display,
-audio and network drivers after boot.
+```sh
+sudo apt install mmdebstrap debian-archive-keyring e2fsprogs dosfstools kmod
+sudo apt install qemu-user qemu-user-binfmt
+./scripts/build-initramfs.sh -i init-sd
+```
 
-## SD card layout
+## 4.2 Create the Debian root image for the card
 
-Partition and format the card first, and back up anything already on it.
+Run the block together. Set the `root` password when `passwd` prompts. The resulting `build/sd/root.img` includes matching modules and the USB serial service. The service logs in as `root` automatically, so connect the USB-C debug port only to a trusted host. Move any existing image of that name aside first.
+
+```sh
+(
+    set -eu
+    image=build/sd/root.img
+    mkdir -p build/sd
+    test ! -e "$image" && test ! -L "$image" || exit 1
+    krel=$(cat build/kernel/build/include/config/kernel.release)
+    test -s "build/kernel/artifacts/modules/lib/modules/$krel/modules.dep"
+    truncate -s 6G "$image"
+    mkfs.ext4 -L gs865-root "$image"
+    mp=$(mktemp -d "$PWD/build/sd-root.XXXXXXXX")
+    sudo mount -o loop "$image" "$mp"
+    trap 'sudo umount "$mp" && rmdir "$mp"' EXIT
+    sudo mmdebstrap --architectures=arm64 \
+        --components=main,contrib,non-free-firmware \
+        --include=systemd,systemd-sysv,udev,kmod,ca-certificates,openssh-server,alsa-utils,iw,rfkill,network-manager,sudo \
+        --include=firmware-atheros,firmware-qcom-soc,firmware-realtek \
+        trixie "$mp" \
+        'deb https://deb.debian.org/debian/ trixie main contrib non-free-firmware' \
+        'deb https://deb.debian.org/debian/ trixie-updates main contrib non-free-firmware' \
+        'deb https://security.debian.org/debian-security/ trixie-security main contrib non-free-firmware'
+    sudo chroot "$mp" passwd root
+    sudo mkdir -p "$mp/lib/modules"
+    sudo cp -a "build/kernel/artifacts/modules/lib/modules/$krel" "$mp/lib/modules/"
+    sudo depmod -b "$mp" "$krel"
+    sudo install -Dm755 rootfs/payload/usr/local/sbin/gs865-usb-gadget "$mp/usr/local/sbin/gs865-usb-gadget"
+    sudo install -Dm644 rootfs/payload/etc/systemd/system/gs865-usb-gadget.service "$mp/etc/systemd/system/gs865-usb-gadget.service"
+    sudo systemctl --root="$mp" enable gs865-usb-gadget.service serial-getty@ttyGS0.service
+    sudo umount "$mp"
+    trap - EXIT
+    rmdir "$mp"
+    e2fsck -fn "$image"
+)
+```
+
+Wait for `e2fsck` to pass before writing the card. This minimal system installs only the USB serial service from the repository. See [Linux support](../reference/linux/README.md) for the other board services.
+
+## 4.3 Partition and format
+
+> [!CAUTION]
+> **Formatting erases the SD card.** Connect it with a reader. In your disk utility, identify the newly attached device by its size and back up the files on it.
 
 Use an MBR partition table with two partitions: the first is FAT32 and carries the boot files,
 the second is exFAT and carries the root filesystem. Mark the FAT32 partition active. 1 GB is
@@ -31,74 +67,24 @@ enough for the first partition; give the rest to the second.
 | Partition | Format | Contents |
 | --- | --- | --- |
 | First (boot) | FAT32, 4 KiB clusters | `Image`, `gs865.dtb`, `initrd.gz`, `extlinux/extlinux.conf` |
-| Second (root filesystem) | exFAT | `root.img`: an ext4 filesystem image of Debian arm64, built as described in [Root filesystem](rootfs.md) |
+| Second (root filesystem) | exFAT | `root.img`; allow at least 6 GiB |
 
-The write order matters: start from an empty partition, write `Image` first, then the device
-tree, the initramfs and the boot configuration. Text files on the card use LF line endings, and
+Start with an empty first partition. Text files on the card use LF line endings, and
 the names and the case of the fields in `extlinux.conf` must match what the build produces.
 
-## Boot sequence
+## 4.4 Copy the files and boot
 
-1. OpenABL reads `extlinux/extlinux.conf` from the first partition and loads `Image`,
-   `initrd.gz` and `gs865.dtb`, with the command line
-   `console=tty0 console=ttyMSM0,115200n8 root=/dev/ram0 rw`;
-2. `root=/dev/ram0` means the root comes from the initramfs first; `boot/init-sd` runs there;
-3. `boot/init-sd` installs the BusyBox applets, mounts `proc`, `sys` and `dev`, and waits up to
-   40 seconds for the SD controller to enumerate `/dev/mmcblk0p2`;
-4. it tries the second partition as exFAT first, then ext4, and mounts `root.img` from it as a
-   loop device on `/newroot`; the first partition, as vfat, is the fallback;
-5. on success it moves `/dev`, `/proc`, `/sys` and the mount carrying `root.img` into the new
-   root and runs `switch_root` to start Debian.
+Copy the files in this order. Create `extlinux/` on the first partition.
 
-Any failure prints `GS865 init: ...` and drops to a shell, so the serial console can be used to
-investigate.
+| Host file | Location on the card |
+| --- | --- |
+| `build/kernel/artifacts/Image` | First partition `/Image` |
+| `build/kernel/artifacts/gs865.dtb` | First partition `/gs865.dtb` |
+| `build/initrd-init-sd.gz` | First partition `/initrd.gz` (rename it) |
+| `boot/extlinux/extlinux.conf` | First partition `/extlinux/extlinux.conf` |
+| `build/sd/root.img` | Second partition `/root.img` |
 
-If the board's BOOT LED blinks in a steady, heartbeat-like rhythm, the boot succeeded.
+Wait for the copy to finish, eject safely and insert the card with the board powered off. **Section 5: [Log in and verify the boot device](first-boot.md).** To keep Android, do not proceed with UFS installation.
 
-## Troubleshooting
-
-If the device fails to boot, format the SD boot partition and write the files again: OpenABL
-seems to handle fragmented files poorly, which is also why the write order above matters.
-
-## Board-side services
-
-`rootfs/payload/` provides services for USB serial, Wi-Fi, Bluetooth and audio. `mmdebstrap` does not install them when building an SD image by hand. For USB serial login, set a password with `passwd` in the chroot. After leaving the chroot and before unmounting the image, run the following from the repository root:
-
-```sh
-mountpoint -q /mnt/gs865-root &&
-    sudo install -Dm755 rootfs/payload/usr/local/sbin/gs865-usb-gadget /mnt/gs865-root/usr/local/sbin/gs865-usb-gadget &&
-    sudo install -Dm644 rootfs/payload/etc/systemd/system/gs865-usb-gadget.service /mnt/gs865-root/etc/systemd/system/gs865-usb-gadget.service &&
-    sudo systemctl --root=/mnt/gs865-root enable gs865-usb-gadget.service serial-getty@ttyGS0.service
-```
-
-The following time services are optional and installed separately.
-
-| Unit or path | Purpose | Required |
-| --- | --- | --- |
-| `gs865-rtc-restore.service` | restores the PM8150 RTC hardware counter into system time at boot, then hands over to NTP | Recommended: otherwise the clock jumps after every power cut |
-| `systemd-timesyncd` | corrects the time once the network is up (shipped with Debian; must run after the RTC restore) | Recommended |
-
-After installing the RTC service, compare
-`journalctl -b -u gs865-rtc-restore.service -u systemd-timesyncd -o short-monotonic` with
-`/sys/class/rtc/rtc0/since_epoch` to confirm the restore happens before NTP.
-
-## Peripheral firmware
-
-SD and UFS use the same firmware list. Debian 13 provides `firmware-atheros`, `firmware-qcom-soc` and `firmware-realtek` in the `non-free-firmware` component. Paths below are relative to `/lib/firmware/` on the target root:
-
-- Ethernet: `rtl_nic/rtl8168h-2.fw`.
-- Wi-Fi: `amss.bin`, `m3.bin` and `board-2.bin` under `ath11k/QCA6390/hw2.0/`. The board data must match the device.
-- Bluetooth: `qca/htbtfw20.tlv`, `qca/htnv20.bin`.
-- GPU: `qcom/a650_sqe.fw`, `qcom/a650_gmu.bin`, `qcom/sm8250/a650_zap.mbn`.
-- Audio and compute DSPs: `qcom/sm8250/adsp.mbn`, `qcom/sm8250/cdsp.mbn`.
-- Iris video codec: `qcom/vpu/vpu20_p4.mbn`.
-
-## Caveats
-
-- Keep the Android storage partition; to go back to Android, power off, remove the card and pick
-  the Android entry in OpenABL.
-- Changing the boot topology means editing the `FDT` line in `extlinux.conf` on the first
-  partition; the card layout stays the same.
-- Do not `cp` the kernel into free clusters of an existing filesystem: the hash can match while
-  OpenABL still fails to read the file. Reformat and write once instead, or clear the boot
-  partition before every rewrite.
+> [!NOTE]
+> On the GS865, you cannot use a USB keyboard to change boot settings in OpenABL.

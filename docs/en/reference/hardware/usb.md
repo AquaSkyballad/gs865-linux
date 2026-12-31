@@ -12,7 +12,7 @@
 | Supporting part | Notes |
 | --- | --- |
 | GL3523 | USB 3.0 hub controller, fans one upstream port out to three A ports |
-| FSA4480 | Type-C analog audio switch (vendor device tree places it on `i2c@884000`, address `0x43`) for USB-C headset / analog audio routing; **not confirmed as fitted on this unit** (this box has separate 3.5 mm jacks, so it may be unused) |
+| FSA4480 | Type-C analogue audio switch at `i2c@884000`, address `0x43` in the vendor device tree. Population unconfirmed. |
 | PM8150B TCPM | Type-C CC detection and PD role negotiation |
 | USB3 PHY | QMP PHY, two instances serving the two dwc3 controllers |
 | A-port 5 V | GPIO 117 enables the boost converter (vendor device-tree node `usb2_ext_5v_boost`) |

@@ -9,7 +9,6 @@
 | RS232 | DB9 male (9-pin D-sub) | SE16 (UART @ `0x888000`, GPIO 50/51, QUP16) | Standard RS-232 levels through an on-board transceiver; unsoldered on common SKUs, parts must be added |
 | RS485 | 3-pin | unconfirmed | Unsoldered on common SKUs, parts must be added |
 
-
 ## Debug UART
 
 | Item | Value |
@@ -21,11 +20,8 @@
 
 They are a pair of test points on the back of the main board, at the SOM edge.
 
-## USB gadget serial
+[USB serial login](../linux/README.md#board-services) uses the USB-C data cable and needs no connection to the debug pads.
 
-When the Type-C port is attached to a host in device mode, an additional USB gadget serial port appears (`ttyGS0`), usable for login and for transferring small files.
+## Using the ports
 
-## Notes
-
-- Pushing long data streams through the RS232 port has hung the whole unit; short command exchanges are stable. Electrical causes (levels, ground loops) and UART FIFO handling are both plausible; treat it as an operational caveat only.
-- RS485 details are still to be filled in.
+Use RS-232 for short commands. Sustained transfers can hang the system. Use a network connection or a USB flash drive for file transfers.

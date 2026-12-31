@@ -6,10 +6,11 @@
 # Usage:  --check-host checks bootstrap prerequisites without writing files.
 #         --apply refreshes the running root; --target builds into a new one.
 #         --stage boot --boot PARTITION writes only the UFS boot files.
+#         --mkfs on userdata requires --erase-android (both boot and recovery slots).
 #         --region cn (default) uses TUNA; --region global uses Debian.
 #         --mirror and --security-mirror override the corresponding URLs.
 #         --dry-run prints the selected stages without mounting or writing.
-# Recipe and caveats: docs/en/installation/rootfs.md, docs/zh/installation/rootfs.md
+# Recipe and caveats: docs/en/installation/ufs.md, docs/zh/installation/ufs.md
 set -Eeuo pipefail
 
 VERSION="2.0"
@@ -32,6 +33,7 @@ TARGET=""
 TARGET_IS_DEV=0
 MOUNTPOINT=""
 DO_MKFS=0
+ERASE_ANDROID=0
 APPLY=0
 BOOT_DEV=""
 BOOT_MKFS=0
@@ -165,7 +167,7 @@ check_bootstrap_host() {
     missing=1
   fi
   check_arm64 || missing=1
-  [ "$missing" = 0 ] || die "bootstrap prerequisites missing; see docs/en/installation/rootfs.md or docs/zh/installation/rootfs.md"
+  [ "$missing" = 0 ] || die "bootstrap prerequisites missing; see docs/en/installation/ufs.md or docs/zh/installation/ufs.md"
 }
 
 if [ "$#" = 1 ] && [ "$1" = --check-host ]; then
@@ -179,6 +181,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --target)        TARGET="${2:?}"; shift 2 ;;
     --mkfs)          DO_MKFS=1; shift ;;
+    --erase-android) ERASE_ANDROID=1; shift ;;
     --mountpoint)    MOUNTPOINT="${2:?}"; shift 2 ;;
     --apply)         APPLY=1; shift ;;
     --stage)         STAGES="${2:?}"; shift 2 ;;
@@ -241,6 +244,10 @@ fi
 if [ "$DO_MKFS" = 1 ]; then
   [ -b "$TARGET" ] && have_stage bootstrap || die "--mkfs needs a partition and the bootstrap stage"
 fi
+if [ "$ERASE_ANDROID" = 1 ]; then
+  [[ $DO_MKFS == 1 && $TARGET == /dev/disk/by-partlabel/userdata ]] ||
+    die '--erase-android requires --target /dev/disk/by-partlabel/userdata --mkfs'
+fi
 if have_stage boot; then
   if [ "$DO_MKFS" = 1 ] && [ -n "$BOOT_DEV" ]; then
     die "create the root first, then rebuild init-ufs for its new UUID before writing boot files"
@@ -262,7 +269,7 @@ if have_stage payload; then
   [ -d "$PAYLOAD" ] || die "payload directory not found: $PAYLOAD (use --payload)"
 fi
 if [ "$DRY_RUN" = 1 ]; then
-  log "[dry] stages=$STAGES target=${TARGET:-none} apply=$APPLY mkfs=$DO_MKFS boot=${BOOT_DEV:-none} boot-mkfs=$BOOT_MKFS"
+  log "[dry] stages=$STAGES target=${TARGET:-none} apply=$APPLY mkfs=$DO_MKFS erase-android=$ERASE_ANDROID boot=${BOOT_DEV:-none} boot-mkfs=$BOOT_MKFS"
   if [ "$APPLY" = 0 ] && { have_stage bootstrap || have_stage config; }; then
     log "[dry] mirror=$MIRROR security-mirror=$SECURITY_MIRROR"
   fi
@@ -274,6 +281,57 @@ if have_stage bootstrap; then
 elif [ "$APPLY" = 0 ] && have_stage packages; then
   check_arm64 || die "cannot run arm64 package scripts in the target"
 fi
+
+# Validate the entire write set before clearing either Android slot.
+ufs_target() {
+  local name=$1 mib=$2 dev sys
+  dev=$(readlink -e "/dev/disk/by-partlabel/$name") || die "missing $name"
+  sys=$(readlink -e "/sys/class/block/${dev##*/}") || die "unknown device: $dev"
+  [[ -b $dev && -f $sys/partition && $sys == */1d84000.ufshc/* ]] || die "not onboard UFS: $dev"
+  [[ $(lsblk -nrpo NAME,PARTLABEL | awk -v n="$name" '$2 == n {print $1}') == "$dev" ]] ||
+    die "missing or ambiguous UFS partition: $name"
+  [[ $(blockdev --getro "$dev") == 0 && $(blockdev --getss "$dev") == 4096 ]] || die "invalid target: $dev"
+  if (( mib )); then
+    [[ $(blockdev --getsize64 "$dev") == $((mib * 1024 * 1024)) ]] || die "unexpected size: $name"
+  fi
+  local mounts holders
+  mounts=$(lsblk -dnro MOUNTPOINTS "$dev") || die "cannot inspect mounts: $dev"
+  holders=$(ls -A "$sys/holders") || die "cannot inspect holders: $dev"
+  [[ -z $mounts && -z $holders ]] || die "in use: $dev"
+  printf '%s\n' "$dev"
+}
+
+erase_android_images() {
+  local name dev reply
+  local -a names=(boot_a boot_b recovery_a recovery_b)
+  local -A devices sizes=([boot_a]=96 [boot_b]=96 [recovery_a]=100 [recovery_b]=100)
+  for tool in dd cmp blockdev mkfs.ext4; do
+    command -v "$tool" >/dev/null || die "missing tool: $tool"
+  done
+  grep -Fzxq 'aidlux,gs865' /proc/device-tree/compatible || die 'expected a GS865'
+  [[ $(findmnt -nro SOURCE /) =~ ^/dev/loop[0-9]+$ &&
+     $(findmnt -nro SOURCE -M /mnt/bootimg) =~ ^/dev/mmcblk0p[12]$ ]] || die 'boot the GS865 SD system first'
+  [[ $(ufs_target userdata 0) == "$TARGET" ]] || die 'expected onboard userdata'
+  ufs_target vm-system_a 128 >/dev/null
+  for name in "${names[@]}"; do
+    devices[$name]=$(ufs_target "$name" "${sizes[$name]}") || die "invalid $name"
+    log "$name: ${devices[$name]} (${sizes[$name]} MiB)"
+  done
+  warn "Erase ${names[*]}, then format userdata ($TARGET). Android and user data will be lost."
+  warn 'Confirm OpenABL slot a, verified backups and an independent recovery method.'
+  [[ -t 0 ]] || die 'interactive terminal required'
+  read -r -p 'Type ERASE AND FORMAT userdata to continue: ' reply || die 'cancelled'
+  [[ $reply == 'ERASE AND FORMAT userdata' ]] || die 'cancelled'
+  for name in "${names[@]}"; do
+    dev=${devices[$name]}
+    [[ $(ufs_target "$name" "${sizes[$name]}") == "$dev" ]] || die "target changed: $name"
+    step "clearing $name"
+    dd if=/dev/zero of="$dev" bs=1M count="${sizes[$name]}" conv=fsync,notrunc,nocreat status=none || die "write failed: $name"
+    blockdev --flushbufs "$dev" || die "flush failed: $name"
+    cmp -n "$((sizes[$name] * 1024 * 1024))" "$dev" /dev/zero || die "readback failed: $name"
+  done
+  [[ $(ufs_target userdata 0) == "$TARGET" ]] || die 'userdata changed'
+}
 
 # ------------------------------------------------------- resolve target root ----
 ROOT=""
@@ -300,6 +358,11 @@ elif [ -n "${TARGET:-}" ] && [ -b "$TARGET" ]; then
   else
     if findmnt -rn -S "$TARGET" >/dev/null; then die "$TARGET is already mounted elsewhere"; fi
     if [ "$DO_MKFS" = 1 ]; then
+      label=$(lsblk -dnro PARTLABEL "$TARGET") || die 'cannot determine target label'
+      if [[ $label == userdata || $ERASE_ANDROID == 1 || $TARGET -ef /dev/disk/by-partlabel/userdata ]]; then
+        [[ $ERASE_ANDROID == 1 ]] || die 'formatting userdata requires --erase-android; see the SD-to-UFS guide'
+        erase_android_images
+      fi
       log "formatting $TARGET as ext4"
       mkfs.ext4 -q -U random -L gs865-root -F "$TARGET"
     fi
@@ -560,6 +623,9 @@ stage_boot() (
   [ "$(lsblk -ndo TYPE "$BOOT_DEV" 2>/dev/null)" = "part" ] || \
     die "$BOOT_DEV is not a partition; name one (e.g. /dev/disk/by-partlabel/vm-system_a), whole disks are refused"
   boot_bytes="$(blockdev --getsize64 "$BOOT_DEV" 2>/dev/null || echo 0)"
+  if [ "$BOOT_MKFS" = 1 ]; then
+    [[ $(ufs_target vm-system_a 128) == "$BOOT_DEV" ]] || die 'expected onboard vm-system_a'
+  fi
   [ "$boot_bytes" -ge 67108864 ] || die "$BOOT_DEV is only $((boot_bytes/1024/1024)) MiB; the boot partition needs at least 64 MiB"
   step "boot: $BOOT_DEV"
   log "target $BOOT_DEV: $(lsblk -ndo SIZE,FSTYPE,LABEL,PARTLABEL "$BOOT_DEV" 2>/dev/null | tr -s ' ')"

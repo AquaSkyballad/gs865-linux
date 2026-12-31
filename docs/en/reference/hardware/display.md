@@ -18,7 +18,7 @@ SoC (MDSS/DPU) ── DSI0 (4 lanes) ──┐
 | HDMI port | One, vendor rates it HDMI 2.0 / 4K60 |
 | Bridge supply | Two enables: **GPIO 61 = 3.3 V**, **GPIO 11 = 1.2 V**, feeding the HDMI bridge |
 
-The vendor manual's specification table also lists a "DP 1.2 output, 4K@60", but there is no separate DP connector on the panel. The current guess is that DP can come out over USB-C; this has not been verified.
+There is no separate DP connector on the panel. USB-C DP Alt Mode support is unconfirmed.
 
 ## EDID and display identification
 

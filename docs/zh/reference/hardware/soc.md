@@ -15,7 +15,7 @@ SoC 上的主要计算单元：
 
 | 单元 | 说明 |
 | --- | --- |
-| GPU | Adreno 650(GMU/微码固件 `a650_gmu.bin`、`a650_sqe.fw`、`a650_zap.mbn`) |
+| GPU | Adreno 650（[微码和固件](../firmware/README.md)） |
 | Hexagon DSP | 698，含 LPASS 音频、ADSP 计算、CDSP |
 | NPU | 230，厂商标称整机约 15 TOPS |
 | ISP | Spectra 480 |
@@ -30,7 +30,6 @@ SoC 上的主要计算单元：
 | --- | --- |
 | `0x8000_0000` | `0x3B80_0000` |
 | `0xC000_0000` | `0x1_C000_0000` |
-
 
 ## 备注
 

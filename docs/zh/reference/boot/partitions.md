@@ -5,6 +5,7 @@
 UFS 上共有 6 个 LUN、97 个分区。下表的类型 GUID、分区名、起始位置与出厂属性来自厂
 家固件，顺序与 GPT 槽位一一对应。
 
+> [!CAUTION]
 > **实验性**：本页的分区表与重建工具目前只在一种容量（128 GB）的设备上核对过，
 > 尚未在其他机器、其他容量或已损坏的分区表上验证。写入分区表风险极高，动手前必须
 > 备份，并确认手边有 EDL 恢复手段。
@@ -50,7 +51,13 @@ python3 scripts/make-gpt.py verify --lun 4 --sectors 524288 \
     --disk-guid 91a83f8e371416d1e252987309d0883e --file gpt4.bin
 ```
 
-LUN 扇区数（4096 字节）可用 `blockdev --getsz /dev/sdX` 读取。
+`--sectors` 需要以 4096 字节为单位的 LUN 扇区数。用 `blockdev --getsize64 /dev/sdX` 读取目标 LUN 的总字节数，再除以 4096。不要直接使用 `blockdev --getsz /dev/sdX` 的输出：它以 512 字节为单位，数值是所需扇区数的 8 倍。
+
+## UFS 安装对 Android 分区的影响
+
+Recovery 自带内核。为避免 Android 或 Recovery 启动后格式化 Debian 根分区 `userdata`，两种 UFS 安装方式都会先清除 `boot_a`、`boot_b`、`recovery_a`、`recovery_b`。仅制作启动 SD 卡不执行此操作。
+
+`super`（6 GiB）存放 Android 动态分区。UFS 安装保留它，不将其用作交换空间。若自行改作 swap 或其他存储，恢复 Android 时须另备匹配的 `super` 镜像；分区备份工具不备份 `super` 或 `userdata`。
 
 ## LUN 汇总
 

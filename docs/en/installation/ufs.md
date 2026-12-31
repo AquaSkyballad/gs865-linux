@@ -1,38 +1,72 @@
-# Boot from the internal UFS
+# 4. Install to internal UFS with fastboot
 
 [简体中文](../../zh/installation/ufs.md)
 
-Make sure [OpenABL](openabl.md) is installed on the GS865. **Choose one** installation method:
+Continue from section 3 in the **`gs865-linux` repository root on the Linux host**. Only the optional Debian reboot command in section 4.4 runs on the board.
 
-- Without an SD card: build the images on a Linux host and flash `userdata` and `vm-system_a` with fastboot.
-- From SD: install the root on the board, then write the boot partition. Skip these commands if you installed with fastboot.
+> [!CAUTION]
+> This route replaces the internal system and user data. To keep Android, [prepare an SD card](sd.md). If you have not checked the board, made backups and built the kernel, [start at section 1](../getting-started.md).
 
-**Both methods replace the existing system and user data.** Back up your data, both target partitions and the files needed for recovery. Have a working SD rescue system or a 9008 recovery setup ready. Keep power stable and do not change the GPT.
+## 4.1 Check the host
 
-## Layout
+```sh
+sudo apt update
+sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs kmod cpio gzip
+# x86_64 hosts only; skip this line on native arm64
+sudo apt install qemu-user qemu-user-binfmt
+./rootfs/gs865-rootfs.sh --check-host
+```
 
-| Element | Where | Notes |
-| --- | --- | --- |
-| Kernel, initramfs, DTB | `vm-system_a`, 128 MiB FAT16 | **4096-byte logical sectors** |
-| Root filesystem | `userdata`, ext4 | Debian arm64, see [root filesystem](rootfs.md) |
-| Boot entry | `extlinux/extlinux.conf` in the FAT partition | Read by OpenABL |
-| `/init` | Inside the initramfs | [`boot/init-ufs`](../../../boot/init-ufs) |
+Wait for `bootstrap prerequisites found` before creating an image. For `Exec format error` or signature errors, [fix the host environment](../troubleshooting/README.md#build-failures) first.
 
-The sector size matters: with a 512-byte FAT, OpenABL enumerates the volume but reports
-`no standard boot entries`. Format with `-S 4096`.
+## 4.2 Create the Debian 13 image
 
-## Install with fastboot (no SD card)
+> [!TIP]
+> The example selects official Debian mirrors. In mainland China, replace `--region global` with `--region cn` to use Tsinghua University TUNA. [Custom mirrors](../reference/linux/README.md#debian-mirrors)
 
-### Pack the images on the host
+Run the entire block together. It creates a 6 GiB `build/root.img` and stops if a file or symlink already exists there. The final `-f` replaces `build/initrd-init-ufs.gz`. To keep an existing build, move its complete set of files aside first.
 
-Follow the [build guide](build.md) to prepare the kernel, device tree, modules and static arm64 BusyBox, then [build the UFS root image on the host](rootfs.md#building-a-ufs-root-image-on-the-host). The last step produces the matching `initrd-init-ufs.gz`. From the repository root, run:
+```sh
+(
+    set -eu
+    ./rootfs/gs865-rootfs.sh --check-host
+    mkdir -p build
+    image=build/root.img
+    test ! -e "$image" && test ! -L "$image" || exit 1
+    krel=$(cat build/kernel/build/include/config/kernel.release)
+    test -s "build/kernel/artifacts/modules/lib/modules/$krel/modules.dep"
+    truncate -s 6G "$image"
+    mkfs.ext4 -U random -L gs865-root "$image"
+    mp=$(mktemp -d "$PWD/build/ufs-root.XXXXXXXX")
+    sudo mount -o loop "$image" "$mp"
+    trap 'sudo umount "$mp" && rmdir "$mp"' EXIT
+    sudo rootfs/gs865-rootfs.sh --region global --target "$mp" --stage bootstrap,packages,config,payload,net
+    sudo mkdir -p "$mp/lib/modules"
+    sudo cp -a "build/kernel/artifacts/modules/lib/modules/$krel" "$mp/lib/modules/"
+    sudo depmod -b "$mp" "$krel"
+    sudo rootfs/gs865-rootfs.sh --target "$mp" --stage verify
+    sudo umount "$mp"
+    trap - EXIT
+    rmdir "$mp"
+    e2fsck -fn "$image"
+    ./scripts/build-initramfs.sh -i init-ufs -f
+)
+```
+
+Look for `health check passed` and `Initramfs:`. Keep `build/root.img`, `build/rootfs.uuid` and `build/initrd-init-ufs.gz` together and leave the image unmounted.
+
+> [!NOTE]
+> `build/root.img` is a sparse file. Its apparent size is 6 GiB, but the space it occupies on the host depends on its contents and is typically under 2 GB for this build.
+
+## 4.3 Pack and verify
+
+`pack` works with the board disconnected. Leave `build/root.img` unmounted. The output directory `build/fastboot/` must not exist. To keep multiple builds, use the same `--images DIRECTORY` on every script command for a given pair.
 
 ```sh
 sudo apt install python3 dosfstools mtools e2fsprogs util-linux cpio android-sdk-libsparse-utils fastboot
-./scripts/fastboot-ufs.py pack
+./scripts/fastboot-ufs.py pack &&
+    ./scripts/fastboot-ufs.py verify
 ```
-
-`pack` works offline. It reads the unmounted `build/root.img`, `build/initrd-init-ufs.gz`, `Image` and `gs865.dtb` in `build/kernel/artifacts/`, and `boot/extlinux/extlinux.conf` from the repository. It checks the ext4 UUID against `/etc/fstab` and the initramfs, reads back the FAT files and compares the SHA256 of the expanded sparse image with that of the raw root image.
 
 | File in `build/fastboot/` | Purpose |
 | --- | --- |
@@ -40,129 +74,61 @@ sudo apt install python3 dosfstools mtools e2fsprogs util-linux cpio android-sdk
 | `gs865-boot.img` | Raw FAT16 image for `vm-system_a` |
 | `SHA256SUMS` | Checksums for both files, not a signature |
 
-The output directory must not exist. To keep multiple builds, use the same `--images DIRECTORY` on each command for a given pair. Use only trusted images and their matching checkout. Do not substitute `root.img`, a compressed archive or a boot image from another build. To repeat the offline checks:
+Look for `Image pair OK` and note the UUID for the first login check. Keep both images and their checksum file together and use the checkout that produced them.
+
+## 4.4 Enter fastboot
+
+Connect only the target GS865. First confirm that OpenABL 1.2 is installed as described in [section 2 of the installation guide](../getting-started.md) (`product: OpenABL` and `version-bootloader: 1.2`). By default, OpenABL can boot factory Android. If the device is already in fastboot, continue to section 4.5.
+
+**From factory Android:** Enable USB debugging, authorise the host and run this **on the host**:
 
 ```sh
-./scripts/fastboot-ufs.py verify
+adb reboot bootloader
 ```
 
-### Enter OpenABL and check the target without writing
-
-Connect only the target GS865. Hold Delete on a USB keyboard at power-on to enter the OpenABL menu. If the board is running Debian, you can instead run this **on the board**:
+**From Debian:** Run this **on the board**:
 
 ```sh
 sudo systemctl reboot --reboot-argument=bootloader
 ```
 
-Run the following commands in the same terminal **on the host**. Identify the single device listed by `fastboot devices`. At `read`, enter the serial number from the first column. `OpenABL` identifies the bootloader, not the board model.
+## 4.5 Check the device without writing
+
+Run the remaining commands in the same terminal **on the host**. List the devices:
 
 ```sh
 fastboot devices
+```
+
+Only the target device should appear. Run the next line, type the full serial from the first column and press Enter:
+
+```sh
 read -r serial
+```
+
+Check the device and image pair:
+
+```sh
 ./scripts/fastboot-ufs.py check --serial "$serial"
 ```
 
-`check` verifies the images and queries the device without writing partitions. It requires an unlocked OpenABL 1.2 bootloader in fastboot mode (not fastbootd), two slots with `a` active, 4096-byte logical blocks and a download limit of at least 512 MiB. `vm-system_a` must be 128 MiB and `userdata` must fit the expanded root image. If any check fails, stop and check the target. Do not switch slots or rebuild the partition table.
+Look for `Preflight passed` and check the displayed serial. The installer requires unlocked OpenABL 1.2 with two slots and `a` active. [If the check fails](../troubleshooting/README.md#fastboot), address the reported condition and leave the slot and partition table unchanged.
 
-### Confirm and flash
+## 4.6 Confirm and flash
 
-**This is not a kernel update command.** Confirm the target, backups and recovery method before running it:
+> [!CAUTION]
+> **This erases `boot_a`, `boot_b`, `recovery_a` and `recovery_b`, then overwrites `userdata` and `vm-system_a`. Android and user data will be lost.** Repeat [section 1.6](../getting-started.md) on the host to verify the original backup for this device. Check for all four images and `vm-system_a.img` and have [recovery tools](recovery.md) ready. Skip this step for a kernel-only update.
 
 ```sh
 ./scripts/fastboot-ufs.py flash --serial "$serial"
 ```
 
-At the interactive prompt, type `FLASH`, a space and the full serial number. The script uses `-S 512M` to write `userdata` first. Only after success does it check the device again and write `vm-system_a`. A write may show no progress for several minutes. Keep USB and power connected. The script does not erase other partitions, change the boot source or reboot automatically.
+At the interactive prompt, type `ERASE AND FLASH`, a space and the full serial number. The installer rechecks the device and partition sizes before each operation. It requires `OKAY` for all four erases before writing `userdata`, then `vm-system_a`. It leaves `super` and the partition layout intact. A write may show no progress for several minutes. Keep USB and power connected.
 
-The two writes are not atomic. If either fails, keep the output and stay in fastboot. Do not boot an incomplete installation. Resolve the error and check your backups before reflashing the complete pair or restoring from a rescue system. `OKAY` acknowledges a write; it is not a readback check.
-
-Only after both writes succeed, run this command and skip to [Boot](#boot):
+**Reboot only after `Four erases and both writes acknowledged`.** A single `OKAY` acknowledges just one operation. If any step fails, keep the output, stay in fastboot and follow [the recovery steps](recovery.md).
 
 ```sh
 fastboot -s "$serial" reboot
 ```
 
-## Install from SD on the board
-
-Use the on-board procedure in [Root filesystem](rootfs.md) to install Debian on `userdata`, then [build](build.md) `init-ufs` with its ext4 UUID. Do not reformat `userdata` after building the initramfs.
-
-### Identify the partition first
-
-Identify the boot partition by name and size, not by partition number or existing filesystem type:
-
-```sh
-lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL /dev/sda
-```
-
-Use the PARTLABEL path for `vm-system_a` and confirm its size is 128 MiB:
-
-```sh
-lsblk -o NAME,SIZE,FSTYPE,PARTLABEL /dev/disk/by-partlabel/vm-system_a
-```
-
-`--boot-mkfs` (or a manual `mkfs.vfat`) **wipes** that partition, so read the two commands above
-once more before running it. The script refuses a whole disk and anything under 64 MiB, and it
-prints the device it resolved before touching it.
-
-**Compare the UUIDs before writing.** On the board booted from SD, make sure `gzip`, GNU `cpio` and `blkid` are available. Copy the boot artifacts from the host, keeping their paths. Run these commands on the board. Both values must be nonempty and equal. If they differ, stop and rebuild the initramfs with the filesystem UUID of `userdata`, not its GPT PARTUUID.
-
-```sh
-sudo blkid -p -s UUID -o value /dev/disk/by-partlabel/userdata
-gzip -dc build/initrd-init-ufs.gz | cpio -i --quiet --to-stdout rootfs.uuid
-```
-
-`boot/init-ufs` looks only under the onboard UFS controller for a partition named `userdata` with the matching ext4 UUID. Zero or multiple matches lead to a diagnostic shell, not an SD or USB fallback. Choose one of the two methods below. The script checks the UUID again before formatting the boot partition.
-
-### By hand
-
-```sh
-sudo mkfs.vfat -F 16 -S 4096 -n GS865UF /dev/disk/by-partlabel/vm-system_a
-sudo mount /dev/disk/by-partlabel/vm-system_a /mnt
-
-sudo install -m0644 build/kernel/artifacts/Image    /mnt/Image
-sudo install -m0644 build/initrd-init-ufs.gz        /mnt/initrd.gz
-sudo install -m0644 build/kernel/artifacts/gs865.dtb /mnt/gs865.dtb
-
-sudo mkdir -p /mnt/extlinux
-sudo tee /mnt/extlinux/extlinux.conf >/dev/null <<'EOF'
-DEFAULT gs865
-LABEL gs865
-    LINUX Image
-    INITRD initrd.gz
-    FDT gs865.dtb
-    APPEND console=tty0 console=ttyMSM0,115200n8 root=/dev/ram0 rw
-EOF
-
-sudo umount /mnt
-```
-
-Or let the rootfs script do it:
-
-```sh
-sudo rootfs/gs865-rootfs.sh --boot /dev/disk/by-partlabel/vm-system_a --boot-mkfs --stage boot
-```
-
-## Root filesystem
-
-Do not reinstall the root after writing the boot files. Check that `/lib/modules` matches the kernel on the FAT partition.
-
-## Boot
-
-OpenABL tries internal volumes first with `BootSource=AUTO`. If the boot source is fixed to SD, choose internal boot or restore AUTO in the OpenABL menu. Complete [first login](../getting-started.md#4-first-boot), then check the root on the board:
-
-```sh
-findmnt -n -o SOURCE,FSTYPE,UUID /
-readlink -f /dev/disk/by-partlabel/userdata
-```
-
-The root should be the partition returned by the second command, with type `ext4` and the UUID printed by `verify` or embedded in the matching initramfs. `/dev/loop0` indicates the SD image is still running. After a fastboot installation the filesystem retains the image size; it does not automatically grow to fill the partition.
-
-## Troubleshooting
-
-| Symptom | Cause |
-| --- | --- |
-| `no standard boot entries` | FAT formatted with 512-byte sectors, or `extlinux/extlinux.conf` missing |
-| `UFS userdata (ext4 UUID=…) not found` | Check the onboard UFS, GPT name `userdata` and ext4 UUID. Compare against the actual initramfs as shown above. |
-| `ambiguous UFS userdata` | More than one internal UFS partition matches. Check the partitions and the source of the images. |
-| Kernel starts but no root | Root partition is not ext4, or the modules do not match the kernel |
-| Stops in OpenABL | The FAT partition's files are fragmented or a copy was interrupted; rewrite the partition from scratch |
+The installer preserves the OpenABL boot source. **Section 5: [Boot, change the password and verify UFS](first-boot.md).**
