@@ -1,0 +1,52 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Grow only the mounted GS865 UFS root. Never edit the partition table.
+set -euo pipefail
+export LC_ALL=C
+fail() { echo "Error: $*" >&2; exit 1; }
+(( $# <= 1 )) || fail 'usage: gs865-grow-rootfs [--check]'
+case ${1-} in
+    --check) check=1 ;;
+    '') check=0 ;;
+    -h|--help) echo 'Usage: gs865-grow-rootfs [--check]'; exit 0 ;;
+    *) fail 'usage: gs865-grow-rootfs [--check]' ;;
+esac
+(( EUID == 0 )) || fail 'run as root'
+grep -Fzxq aidlux,gs865 /proc/device-tree/compatible || fail 'not a GS865'
+
+inspect() {
+    local src sys meta count block flags
+    src=$(findmnt -nro SOURCE -M /)
+    dev=$(readlink -e /dev/disk/by-partlabel/userdata) || fail 'userdata not found'
+    [[ -b $dev && $src -ef $dev && $(findmnt -nro FSTYPE -M /) == ext4 ]] || fail 'root is not ext4 on userdata'
+    sys=$(readlink -e "/sys/class/block/${dev##*/}")
+    [[ $sys == */1d84000.ufshc/* && -f $sys/partition ]] || fail 'not an onboard UFS partition'
+    [[ $(lsblk -nrpo NAME,PARTLABEL | awk '$2=="userdata" {print $1}') == "$dev" ]] || fail 'ambiguous userdata'
+    flags=$(findmnt -nro OPTIONS -M /)
+    [[ ,$flags, == *,rw,* && $(blockdev --getro "$dev") == 0 ]] || fail 'read-only root'
+    uuid=$(blkid -p -s UUID -o value "$dev")
+    [[ -n $uuid && $uuid == "$(findmnt -nro UUID -M /)" &&
+       $(awk '$2=="/" && $3=="ext4" {print $1}' /etc/fstab) == "UUID=$uuid" ]] || fail 'root UUID mismatch'
+    meta=$(tune2fs -l "$dev")
+    count=$(awk '/^Block count:/ {print $3}' <<< "$meta")
+    block=$(awk '/^Block size:/ {print $3}' <<< "$meta")
+    bytes=$(blockdev --getsize64 "$dev")
+    [[ $count =~ ^[1-9][0-9]*$ && $block =~ ^[1-9][0-9]*$ && $bytes =~ ^[1-9][0-9]*$ ]] || fail 'invalid geometry'
+    capacity=$((bytes / block))
+    (( count <= capacity )) || fail 'filesystem larger than partition'
+    blocks=$count
+    printf '%s UUID=%s: %s of %s blocks (%s bytes each)\n' "$dev" "$uuid" "$blocks" "$capacity" "$block"
+}
+inspect
+if (( blocks == capacity )); then echo 'Already at full size.'; exit 0; fi
+if (( check )); then echo 'Online expansion available.'; exit 0; fi
+before=$dev:$uuid:$capacity
+[[ -t 0 ]] || fail 'interactive confirmation required'
+read -r -p 'Back up your data first. Type GROW to use all of userdata: ' answer
+[[ $answer == GROW ]] || fail 'cancelled'
+inspect
+[[ $dev:$uuid:$capacity == "$before" ]] || fail 'target changed'
+resize2fs "$dev"
+inspect
+[[ $dev:$uuid:$capacity == "$before" && $blocks == "$capacity" ]] || fail 'check filesystem size and identity'
+df -h /

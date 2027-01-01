@@ -1,0 +1,11 @@
+[Unit]
+Description=Save GS865 UTC and RTC counter after network time synchronization
+# Check synchronization in the helper so an offline first run still rearms the timer.
+After=systemd-timesyncd.service
+
+[Service]
+Type=oneshot
+StateDirectory=gs865-rtc-anchor
+StateDirectoryMode=0700
+CapabilityBoundingSet=
+ExecStart=/usr/local/sbin/gs865-rtc-anchor save

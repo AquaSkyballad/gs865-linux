@@ -41,7 +41,7 @@ OpenABL 可以直接引导系统。[GS865 上的 OpenABL 1.2 不响应 USB 键�
 
 在板端用 `uname -r` 和 `ls /lib/modules` 核对模块版本。多种外设一起消失时，先找回和内核配套的模块。
 
-- **没有 Wi-Fi 网卡：** `nmcli device status` 查看接口；UFS 上用 `journalctl -b -u gs865-wifi-rebind.service` 检查[驱动绑定](../reference/linux/README.md#板级服务)。
+- **没有 Wi-Fi 网卡：** `nmcli device status` 查看接口；用 `journalctl -b -u gs865-wifi-rebind.service` 检查[驱动绑定](../reference/linux/README.md#板级服务)。
 - **蓝牙重启后要重新配对：** 核对 `bluetoothctl show` 中控制器地址是否稳定，用 `bluetoothctl devices Paired` 检查配对列表。[地址与配对记录](../reference/linux/README.md#板级服务)
 - **HDMI 有画面但没声音：** 检查接收端音量，按[HDMI 播放步骤](../usage/README.md#hdmi)打开路由并检查 WAV 格式。
-- **UFS 只显示 6 GiB：** `df -h /` 显示文件系统大小，`lsblk` 显示分区大小。fastboot 安装保留镜像容量，不自动扩容。
+- **UFS 只显示 6 GiB：** fastboot 安装保留镜像容量。用 `df -h /` 与 `lsblk` 对照后，可[手动扩容](../usage/README.md#手动扩容-ufs-根文件系统)。

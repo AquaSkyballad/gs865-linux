@@ -15,16 +15,27 @@
 
 可以在 HDMI 屏幕上用键盘登录，也可以用 USB-C 数据线连到可信主机。Linux 主机上用 `ls /dev/ttyACM*` 找到新出现的串口，用 `sudo apt install tio` 安装串口工具后运行 `tio /dev/ttyACM0`（换成实际端口），按回车。
 
-### 5.2.1 UFS
+### 5.2.1 Server 登录（SD 和 UFS）
 
-**首次登录：** 用 `rootfs/gs865-rootfs.sh` 新建的 UFS 系统（主机预制或板端安装）默认用户名为 `root`，初始密码为 `gs865`。USB 串口会自动以 `root` 登录，首次登录必须改密。若提示 `Current password:`，输入初始密码；若直接提示 `New password:`，输入新密码，再按提示确认。输入密码时屏幕不会回显。
+默认用户名和初始密码均为 `root`。若在配置阶段指定了自定义密码，以该密码为准。首次登录必须改密，完成后再接入网络。出现 `Current password:` 时输入初始密码，出现 `New password:` 时输入并确认新密码。输入密码时屏幕不会回显。若串口直接进入 shell，请立即执行 `passwd`。
 
 > [!IMPORTANT]
-> 若在 `config` 阶段指定了 `--root-password` 或 `GS865_ROOTPW`，使用自定义初始密码。UFS 系统允许 `root` 通过 SSH 使用密码登录，先完成改密再接入网络。改密后 USB 串口仍会自动登录。
+> USB 串口和调试 UART 均自动登录 `root`，修改密码后仍然如此。如有必要，可自行禁用自动登录。
 
-### 5.2.2 SD 卡
+### 5.2.2 手动启用 SSH（可选）
 
-使用 `root` 和制卡时用 `passwd` 设置的密码。手工制作的 SD 镜像没有 UFS 的初始密码。按制卡步骤装好 USB 串口服务后，串口也会自动登录。
+OpenSSH 已安装但默认关闭，镜像不含 SSH 主机密钥。请在每台板上单独生成主机密钥，并将可信客户端的公钥（完整一行）加入 `/root/.ssh/authorized_keys`。不要把客户端私钥复制到板上。SSH 禁止使用密码登录 `root`。
+
+```sh
+ssh-keygen -A
+install -d -m 700 /root/.ssh
+nano /root/.ssh/authorized_keys
+chmod 600 /root/.ssh/authorized_keys
+ssh-keygen -lf /root/.ssh/authorized_keys && systemctl enable --now ssh.service
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+首次连接时，在客户端核对板端显示的主机密钥指纹。
 
 ## 5.3 核对启动结果
 

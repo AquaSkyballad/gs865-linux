@@ -12,44 +12,23 @@
 ```sh
 sudo apt update
 sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs kmod cpio gzip
+sudo apt install python3 dosfstools mtools util-linux android-sdk-libsparse-utils fastboot
 sudo apt install qemu-user qemu-user-binfmt # 仅 x86_64 主机需要；原生 arm64 主机跳过此行
-./rootfs/gs865-rootfs.sh --check-host
+./build.sh check && ./build.sh rootfs --target ufs --check-host
 ```
 
-看到 `bootstrap prerequisites found` 后再创建镜像。遇到 `Exec format error` 或签名检查失败，先[修复主机环境](../troubleshooting/README.md#构建失败)。
+`./build.sh check` 使用打包脚本的工具清单检查依赖，不访问设备。`mcopy`、`mmd` 来自 `mtools`，`img2simg` 来自 `android-sdk-libsparse-utils`。两条检查命令都成功后再创建镜像。遇到 `Exec format error` 或签名检查失败，先[修复主机环境](../troubleshooting/README.md#构建失败)。
 
 ## 4.2 创建 Debian 13 镜像
 
 > [!TIP]
 > 示例使用清华大学 TUNA 镜像。海外主机把 `--region cn` 换成 `--region global` 使用 Debian 官方源。[自定义软件源](../reference/linux/README.md#debian-软件源)
 
-下面整段一起执行。它会创建 6 GiB 的 `build/root.img`，遇到同名文件或符号链接就退出。最后的 `-f` 会替换 `build/initrd-init-ufs.gz`。需要保留已有镜像时，先将整套文件移到别处。
+以有 sudo 权限的普通用户运行。第一步创建 `build/root.img`（默认 6 GiB）和 `build/rootfs.uuid`，第二步生成配套的 initramfs。两步均不覆盖已有产物，开始前请将已有文件整套另存。若只有第二步失败，重试第二步即可，不要重建根文件系统。
 
 ```sh
-(
-    set -eu
-    ./rootfs/gs865-rootfs.sh --check-host
-    mkdir -p build
-    image=build/root.img
-    test ! -e "$image" && test ! -L "$image" || exit 1
-    krel=$(cat build/kernel/build/include/config/kernel.release)
-    test -s "build/kernel/artifacts/modules/lib/modules/$krel/modules.dep"
-    truncate -s 6G "$image"
-    mkfs.ext4 -U random -L gs865-root "$image"
-    mp=$(mktemp -d "$PWD/build/ufs-root.XXXXXXXX")
-    sudo mount -o loop "$image" "$mp"
-    trap 'sudo umount "$mp" && rmdir "$mp"' EXIT
-    sudo rootfs/gs865-rootfs.sh --region cn --target "$mp" --stage bootstrap,packages,config,payload,net
-    sudo mkdir -p "$mp/lib/modules"
-    sudo cp -a "build/kernel/artifacts/modules/lib/modules/$krel" "$mp/lib/modules/"
-    sudo depmod -b "$mp" "$krel"
-    sudo rootfs/gs865-rootfs.sh --target "$mp" --stage verify
-    sudo umount "$mp"
-    trap - EXIT
-    rmdir "$mp"
-    e2fsck -fn "$image"
-    ./scripts/build-initramfs.sh -i init-ufs -f
-)
+./build.sh rootfs --target ufs --region cn &&
+    ./build.sh initramfs --target ufs
 ```
 
 检查输出中有 `health check passed` 和 `Initramfs:`。将 `build/root.img`、`build/rootfs.uuid` 与 `build/initrd-init-ufs.gz` 配套保存，镜像保持卸载状态。
@@ -62,7 +41,6 @@ sudo apt install qemu-user qemu-user-binfmt # 仅 x86_64 主机需要；原生 a
 `pack` 不需要连接设备。确认 `build/root.img` 已卸载，`build/fastboot/` 尚不存在。需要保留多组镜像时，每条脚本命令都加相同的 `--images 目录`。
 
 ```sh
-sudo apt install python3 dosfstools mtools e2fsprogs util-linux cpio android-sdk-libsparse-utils fastboot
 ./scripts/fastboot-ufs.py pack &&
     ./scripts/fastboot-ufs.py verify
 ```

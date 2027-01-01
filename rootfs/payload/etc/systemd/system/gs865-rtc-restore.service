@@ -1,0 +1,16 @@
+[Unit]
+Description=Restore GS865 system time from the last synchronized RTC anchor
+DefaultDependencies=no
+After=local-fs.target systemd-remount-fs.service
+Before=systemd-timesyncd.service time-set.target sysinit.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/var/lib/gs865-rtc-anchor/anchor
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gs865-rtc-anchor restore
+CapabilityBoundingSet=CAP_SYS_TIME
+TimeoutStartSec=5s
+
+[Install]
+WantedBy=sysinit.target

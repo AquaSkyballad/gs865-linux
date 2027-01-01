@@ -9,51 +9,20 @@
 安装需要的工具。
 
 ```sh
-sudo apt install mmdebstrap debian-archive-keyring e2fsprogs dosfstools kmod
+sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs dosfstools kmod
 sudo apt install qemu-user qemu-user-binfmt # 原生 arm64 主机跳过这行
-./scripts/build-initramfs.sh -i init-sd
+./build.sh rootfs --target sd --check-host && ./build.sh initramfs --target sd
 ```
 
 ## 4.2 制作卡上的 Debian 根镜像
 
-整段一起执行，按 `passwd` 提示给 `root` 设置密码。生成的 `build/sd/root.img` 已包含同次构建的模块和 USB 串口服务。服务会自动以 `root` 登录，只将 USB-C 调试口接到可信主机。已有同名镜像时先移走保留。
+以有 sudo 权限的普通用户运行。先另存已有的 `build/sd/root.img`。SD 和 UFS 使用相同的 Server 软件包、固件、音频路由和板级服务。
 
 ```sh
-(
-    set -eu
-    image=build/sd/root.img
-    mkdir -p build/sd
-    test ! -e "$image" && test ! -L "$image" || exit 1
-    krel=$(cat build/kernel/build/include/config/kernel.release)
-    test -s "build/kernel/artifacts/modules/lib/modules/$krel/modules.dep"
-    truncate -s 6G "$image"
-    mkfs.ext4 -L gs865-root "$image"
-    mp=$(mktemp -d "$PWD/build/sd-root.XXXXXXXX")
-    sudo mount -o loop "$image" "$mp"
-    trap 'sudo umount "$mp" && rmdir "$mp"' EXIT
-    sudo mmdebstrap --architectures=arm64 \
-        --components=main,contrib,non-free-firmware \
-        --include=systemd,systemd-sysv,udev,kmod,ca-certificates,openssh-server,alsa-utils,iw,rfkill,network-manager,sudo \
-        --include=firmware-atheros,firmware-qcom-soc,firmware-realtek \
-        trixie "$mp" \
-        'deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie main contrib non-free-firmware' \
-        'deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie-updates main contrib non-free-firmware' \
-        'deb https://mirrors.tuna.tsinghua.edu.cn/debian-security/ trixie-security main contrib non-free-firmware'
-    sudo chroot "$mp" passwd root
-    sudo mkdir -p "$mp/lib/modules"
-    sudo cp -a "build/kernel/artifacts/modules/lib/modules/$krel" "$mp/lib/modules/"
-    sudo depmod -b "$mp" "$krel"
-    sudo install -Dm755 rootfs/payload/usr/local/sbin/gs865-usb-gadget "$mp/usr/local/sbin/gs865-usb-gadget"
-    sudo install -Dm644 rootfs/payload/etc/systemd/system/gs865-usb-gadget.service "$mp/etc/systemd/system/gs865-usb-gadget.service"
-    sudo systemctl --root="$mp" enable gs865-usb-gadget.service serial-getty@ttyGS0.service
-    sudo umount "$mp"
-    trap - EXIT
-    rmdir "$mp"
-    e2fsck -fn "$image"
-)
+./build.sh rootfs --target sd --region cn
 ```
 
-等 `e2fsck` 检查通过再写卡。这个精简系统只安装了仓库里的 USB 串口服务，其他板级服务见 [Linux 适配](../reference/linux/README.md)。
+等 `e2fsck` 检查通过再写卡。初始密码和 SSH 设置见[首次登录](first-boot.md)。
 
 ## 4.3 分区和格式化
 

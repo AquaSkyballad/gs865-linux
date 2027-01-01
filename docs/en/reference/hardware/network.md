@@ -22,7 +22,7 @@
 | Bus | PCIe RC2 (base `0x1c10000`), single lane |
 | Speed | 10/100/1000 Mbit/s auto-negotiation |
 | Ports | Two RJ45 **in the design**; common SKUs solder only one, the other has only the footprint |
-| MAC address | The board has no EEPROM for a MAC; the driver generates a random address |
+| MAC address | The Ethernet driver assigns the address. The image does not override it or guarantee persistence across reboots. |
 
 ## PCIe topology
 

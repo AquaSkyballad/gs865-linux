@@ -141,12 +141,16 @@ def pack(folder):
     require(not folder.exists() and not folder.is_symlink(),
             f'Output already exists: {folder}. Choose a new --images directory.')
     kernel = BUILD / 'kernel/artifacts'
+    subprocess.run([sys.executable, ROOT / 'scripts/kernel_artifacts.py', 'verify', kernel], check=True)
     files = {'Image': regular(kernel / 'Image'),
              'initrd.gz': regular(BUILD / 'initrd-init-ufs.gz'),
              'gs865.dtb': regular(kernel / 'gs865.dtb'),
              'extlinux/extlinux.conf': regular(ROOT / 'boot/extlinux/extlinux.conf')}
     raw = regular(BUILD / 'root.img')
     require(not output('losetup', '-j', raw).strip(), 'Detach root.img before packing')
+    stamp = output('debugfs', '-R', 'cat /etc/gs865-kernel.sha256', raw).strip()
+    require(stamp == digest(kernel / SUMS).encode('ascii'),
+            'Kernel artifacts differ from the modules installed in root.img; rebuild the root image')
     require(output('blkid', '-p', '-s', 'TYPE', '-o', 'value', raw).strip() == b'ext4',
             'Expected a raw ext4 build/root.img')
     root_id = output('blkid', '-p', '-s', 'UUID', '-o', 'value', raw).decode().strip()
@@ -245,8 +249,8 @@ def flash(folder, serial, size):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('action', choices=['pack', 'verify', 'check', 'flash'],
-                        help='pack on Linux, verify offline, check a device, or erase Android boot/recovery on both slots and flash both images')
+    parser.add_argument('action', choices=['check-tools', 'pack', 'verify', 'check', 'flash'],
+                        help='check packaging tools, pack on Linux, verify offline, check a device, or erase Android boot/recovery on both slots and flash both images')
     parser.add_argument('--images', type=Path, default=BUILD / 'fastboot',
                         help='image pair directory (default: build/fastboot)')
     parser.add_argument('--serial', help='USB serial from fastboot devices; required for check/flash')
@@ -257,12 +261,15 @@ def main():
     if not online and args.serial is not None:
         parser.error('--serial is only used with check or flash')
     tools = ['mcopy', 'fsck.fat', 'cpio']
-    if args.action == 'pack':
+    if args.action in ('check-tools', 'pack'):
         tools += ['losetup', 'blkid', 'debugfs', 'e2fsck', 'mkfs.fat', 'mmd', 'img2simg', 'mv']
     if online:
         tools.append('fastboot')
     missing = [tool for tool in tools if not shutil.which(tool)]
     require(not missing, 'Missing tools: ' + ', '.join(missing))
+    if args.action == 'check-tools':
+        print('[ready]   UFS packaging tools  ' + ' '.join(tools))
+        return
     if args.action == 'pack':
         pack(args.images)
         return

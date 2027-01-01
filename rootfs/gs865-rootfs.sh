@@ -5,6 +5,8 @@
 # Data:   rootfs/payload (text only, no binaries)
 # Usage:  --check-host checks bootstrap prerequisites without writing files.
 #         --apply refreshes the running root; --target builds into a new one.
+#         --verify-fresh checks first-login and machine identity defaults offline.
+#         --medium sd|ufs selects the root mount policy, not the package set.
 #         --stage boot --boot PARTITION writes only the UFS boot files.
 #         --mkfs on userdata requires --erase-android (both boot and recovery slots).
 #         --region cn (default) uses TUNA; --region global uses Debian.
@@ -18,13 +20,14 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Build artifacts and temporary mount points live under build/ by default.
 WORKDIR="${GS865_BUILD_DIR:-$(cd "$SELF_DIR/.." && pwd)/build}"
 
-REGION="${GS865_REGION:-cn}"
+REGION="${GS865_REGION:-}"
 MIRROR="${GS865_MIRROR:-}"
 SECURITY_MIRROR="${GS865_SECURITY_MIRROR:-}"
-SUITE="${GS865_SUITE:-trixie}"
+SUITE="${GS865_SUITE:-}"
 NEW_HOSTNAME="${GS865_HOSTNAME:-gs865}"
 NEW_TIMEZONE="${GS865_TIMEZONE:-UTC}"
-ROOT_PASSWORD="${GS865_ROOTPW:-gs865}"
+ROOT_PASSWORD="${GS865_ROOTPW:-root}"
+MEDIUM=ufs
 WIFI_SSID="${GS865_WIFI_SSID:-}"
 WIFI_PSK="${GS865_WIFI_PSK:-}"
 WIFI_IFACE="${GS865_WIFI_IFACE:-wlp1s0}"
@@ -44,47 +47,42 @@ PAYLOAD="${GS865_PAYLOAD:-}"
 APT_UPDATE=1
 DRY_RUN=0
 WITH_OPTIONAL=0
+FRESH_CHECK=0
 declare -a EXTRA_PKGS=()
 
 # ------------------------------------------------------- package lists ------
-# base system
-PKGS_BASE=(systemd systemd-sysv udev kmod iproute2 procps dbus locales
-           man-db manpages manpages-dev)
-# networking
-PKGS_NET=(network-manager wpasupplicant iw rfkill wireless-regdb
-          curl wget ca-certificates openssh-server
-          ethtool bind9-dnsutils traceroute mtr-tiny iperf3 netcat-openbsd socat screen
-          net-tools nftables)
-# filesystems
-PKGS_FS=(dosfstools e2fsprogs exfatprogs rsync parted gdisk)
-# storage
-PKGS_STORAGE=(nvme-cli smartmontools lvm2 mdadm cryptsetup)
-# multimedia / bluetooth
+# One Server package set for both media. Keep the board audio stack headless.
+PKGS_BASE=(systemd systemd-sysv systemd-timesyncd udev kmod procps dbus locales
+           man-db manpages bash-completion less nano vim-tiny python3 apt-utils cron)
+PKGS_NET=(network-manager wpasupplicant iw rfkill wireless-regdb iproute2 iputils-ping
+          curl wget ca-certificates openssh-server openssh-client ethtool bind9-dnsutils
+          traceroute netcat-openbsd socat nftables tmux tio)
+PKGS_FS=(util-linux fdisk dosfstools e2fsprogs exfatprogs ntfs-3g rsync parted gdisk mtools)
+PKGS_STORAGE=(nvme-cli smartmontools cryptsetup-bin lsscsi)
 PKGS_MEDIA=(bluez pipewire pipewire-pulse pipewire-alsa wireplumber
-            libspa-0.2-bluetooth mpv mpv-mpris playerctl
-            python3-dbus python3-gi alsa-utils alsa-ucm-conf pulseaudio-utils)
-# firmware (from apt; the repository ships no binaries)
+            libspa-0.2-bluetooth python3-dbus python3-gi alsa-utils alsa-ucm-conf
+            pulseaudio-utils v4l-utils)
 PKGS_FW=(firmware-atheros firmware-qcom-soc firmware-realtek)
-# admin / security
 PKGS_ADMIN=(sudo gnupg acl attr logrotate unattended-upgrades needrestart
-            apt-listchanges watchdog fake-hwclock)
-# observability / debugging
-PKGS_OBS=(pciutils usbutils lm-sensors sysstat lsof psmisc file jq bc tree
+            debootstrap debian-archive-keyring)
+PKGS_OBS=(pciutils usbutils lm-sensors lsof psmisc file jq bc linux-cpupower htop
           i2c-tools evtest gpiod device-tree-compiler tcpdump strace)
-# boot (initramfs tools)
-PKGS_BOOT=(initramfs-tools cpio zstd)
-# optional (experimental, not installed by default)
-PKGS_OPTIONAL=(cron rsyslog linux-cpupower zram-tools)
+PKGS_BOOT=(cpio zstd xz-utils gzip)
+PKGS_OPTIONAL=(rsyslog)
 
 # board-specific bits with no standard replacement; must come from the payload
 REQUIRED_FILES=(
+  usr/local/sbin/gs865-grow-rootfs
   usr/local/sbin/gs865-usb-gadget
   usr/local/sbin/gs865-bt-address
   usr/local/bin/gs865-audio.sh
   etc/systemd/system/gs865-usb-gadget.service
   etc/systemd/system/gs865-wifi-rebind.service
   etc/systemd/system/gs865-bt-address.service
-  etc/systemd/system/gs865-bt-bondable.service
+  usr/local/sbin/gs865-rtc-anchor
+  etc/systemd/system/gs865-rtc-restore.service
+  etc/systemd/system/gs865-rtc-save.service
+  etc/systemd/system/gs865-rtc-save.timer
   etc/systemd/system/gs865-audio.service
   etc/systemd/system/bluetooth.service.d/10-gs865-bt-address.conf
   etc/systemd/system/serial-getty@ttyGS0.service.d/autologin.conf
@@ -97,17 +95,16 @@ OPTIONAL_FILES=(
 )
 
 ENABLE_UNITS=(
-  ssh
+  systemd-timesyncd
   NetworkManager
   wpa_supplicant
   gs865-wifi-rebind
   gs865-usb-gadget
   # bluetooth.service pulls in the static gs865-bt-address service.
   bluetooth
-  gs865-bt-bondable
   gs865-audio
-  fake-hwclock-load.service
-  fake-hwclock-save.timer
+  gs865-rtc-restore.service
+  gs865-rtc-save.timer
   serial-getty@ttyGS0
   serial-getty@ttyMSM0
 )
@@ -179,6 +176,7 @@ fi
 # ------------------------------------------------------------ arguments ------
 while [ $# -gt 0 ]; do
   case "$1" in
+    --medium)        MEDIUM="${2:?}"; shift 2 ;;
     --target)        TARGET="${2:?}"; shift 2 ;;
     --mkfs)          DO_MKFS=1; shift ;;
     --erase-android) ERASE_ANDROID=1; shift ;;
@@ -204,25 +202,13 @@ while [ $# -gt 0 ]; do
     --extra)         IFS=',' read -r -a _x <<<"${2:?}"; EXTRA_PKGS+=("${_x[@]}"); shift 2 ;;
     --with-optional) WITH_OPTIONAL=1; shift ;;
     --no-apt-update) APT_UPDATE=0; shift ;;
+    --verify-fresh)  FRESH_CHECK=1; shift ;;
     --dry-run)       DRY_RUN=1; shift ;;
     -h|--help)       usage ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
 [ -n "$STAGES" ] || STAGES="verify"
-
-# Resolve defaults after parsing so explicit URLs win in either argument order.
-case "$REGION" in
-  cn)
-    MIRROR="${MIRROR:-https://mirrors.tuna.tsinghua.edu.cn/debian/}"
-    SECURITY_MIRROR="${SECURITY_MIRROR:-https://mirrors.tuna.tsinghua.edu.cn/debian-security/}"
-    ;;
-  global)
-    MIRROR="${MIRROR:-https://deb.debian.org/debian/}"
-    SECURITY_MIRROR="${SECURITY_MIRROR:-https://security.debian.org/debian-security/}"
-    ;;
-  *) die "unknown region: $REGION (expected cn or global)" ;;
-esac
 
 if [ -z "$PAYLOAD" ]; then
   for cand in "$SELF_DIR/payload" "$SELF_DIR/rootfs/payload" /root/gs865-payload ./rootfs/payload; do
@@ -233,7 +219,33 @@ PAYLOAD="${PAYLOAD:-$SELF_DIR/rootfs-payload}"
 
 have_stage() { case ",$STAGES," in *",$1,"*|*",all,"*) return 0 ;; esac; return 1; }
 
+case $MEDIUM in
+  sd) [[ $DO_MKFS == 0 && $APPLY == 0 && ! -b $TARGET && -z $BOOT_DEV ]] || die 'SD mode is for a mounted image directory only' ;;
+  ufs) ;;
+  *) die 'expected --medium sd or ufs' ;;
+esac
+
+# Resolve settings only for stages that use them, including standalone board builds.
+if [ "$APPLY" = 0 ] && { have_stage bootstrap || have_stage config || have_stage packages; }; then
+  values=$(python3 "$SELF_DIR/../scripts/build-config.py" \
+    ${REGION:+--region "$REGION"} ${SUITE:+--suite "$SUITE"} \
+    ${MIRROR:+--mirror "$MIRROR"} ${SECURITY_MIRROR:+--security-mirror "$SECURITY_MIRROR"} \
+    region suite mirror security_mirror)
+  mapfile -t cfg <<< "$values"
+  REGION=${cfg[0]}; SUITE=${cfg[1]}; MIRROR=${cfg[2]}; SECURITY_MIRROR=${cfg[3]}
+  APT_CACHE="${GS865_APT_CACHE:-$(realpath -m -- "$WORKDIR")/cache/apt/$SUITE-arm64}"
+  if have_stage bootstrap || have_stage packages; then
+    [[ $(realpath -m -- "$APT_CACHE") == "$APT_CACHE" ]] || die 'refusing a symlinked APT cache'
+    if [[ $DRY_RUN == 0 && ( -e $WORKDIR/upstream-linux || -L $WORKDIR/upstream-linux || ( -d $WORKDIR/kernel/linux && ! -f $WORKDIR/kernel/.gs865-managed ) ) ]]; then
+      die 'Legacy build/ detected. Unmount and back up images and UUIDs, then clear build/ manually.'
+    fi
+  fi
+fi
+
 # Validate the whole request before formatting or mounting either partition.
+if [[ $FRESH_CHECK == 1 ]]; then
+  [[ $APPLY == 0 ]] && have_stage verify || die '--verify-fresh requires offline verification'
+fi
 [[ $STAGES =~ ^(bootstrap|packages|config|payload|net|boot|verify|all)(,(bootstrap|packages|config|payload|net|boot|verify|all))*$ ]] || die "invalid stages: $STAGES"
 if [ "$APPLY" = 1 ]; then
   [ -z "$TARGET" ] || die "--apply and --target are mutually exclusive"
@@ -269,13 +281,18 @@ if have_stage payload; then
   [ -d "$PAYLOAD" ] || die "payload directory not found: $PAYLOAD (use --payload)"
 fi
 if [ "$DRY_RUN" = 1 ]; then
-  log "[dry] stages=$STAGES target=${TARGET:-none} apply=$APPLY mkfs=$DO_MKFS erase-android=$ERASE_ANDROID boot=${BOOT_DEV:-none} boot-mkfs=$BOOT_MKFS"
-  if [ "$APPLY" = 0 ] && { have_stage bootstrap || have_stage config; }; then
-    log "[dry] mirror=$MIRROR security-mirror=$SECURITY_MIRROR"
+  log "[dry] profile=server medium=$MEDIUM stages=$STAGES target=${TARGET:-none} apply=$APPLY mkfs=$DO_MKFS erase-android=$ERASE_ANDROID boot=${BOOT_DEV:-none} boot-mkfs=$BOOT_MKFS"
+  if [[ -n ${APT_CACHE:-} ]]; then
+    log "[dry] mirror=$MIRROR security-mirror=$SECURITY_MIRROR cache=$APT_CACHE"
   fi
   exit 0
 fi
 [ "$(id -u)" = 0 ] || die "run this as root"
+# Do not inherit a host locale that the new system has not generated.
+if [[ $APPLY == 0 ]]; then
+  unset LANGUAGE
+  export LANG=C.UTF-8 LC_ALL=C.UTF-8
+fi
 if have_stage bootstrap; then
   check_bootstrap_host
 elif [ "$APPLY" = 0 ] && have_stage packages; then
@@ -380,9 +397,17 @@ if [ "$WITH_OPTIONAL" = 1 ]; then
   log "including optional packages: ${PKGS_OPTIONAL[*]}"
 fi
 
+write_sources() {
+  cat > "$ROOT/etc/apt/sources.list" <<EOF
+deb $MIRROR $SUITE main contrib non-free non-free-firmware
+deb $MIRROR ${SUITE}-updates main contrib non-free non-free-firmware
+deb $SECURITY_MIRROR ${SUITE}-security main contrib non-free non-free-firmware
+EOF
+}
+
 # ----------------------------------------------------------- 1. bootstrap --
 stage_bootstrap() {
-  step "bootstrap: $SUITE -> $ROOT"
+  step "bootstrap: $SUITE -> $ROOT (cache: $APT_CACHE)"
   # mkfs.ext4 creates lost+found even on a fresh filesystem.
   local entry
   entry=$(find "$ROOT" -mindepth 1 -maxdepth 1 ! \( -type d -name lost+found \) -print -quit)
@@ -390,9 +415,11 @@ stage_bootstrap() {
     entry=$(find "$ROOT/lost+found" -mindepth 1 -print -quit)
   fi
   [ -z "$entry" ] || die "$ROOT is not empty, refusing to bootstrap"
-  debootstrap --keyring="$KEYRING" --force-check-gpg \
+  mkdir -p "$APT_CACHE"
+  debootstrap --cache-dir="$APT_CACHE" --keyring="$KEYRING" --force-check-gpg \
     --variant=minbase --arch=arm64 --components=main,contrib,non-free,non-free-firmware \
     --include=ca-certificates "$SUITE" "$ROOT" "$MIRROR"
+  write_sources
 }
 
 # ------------------------------------------------------------ 2. packages --
@@ -409,12 +436,48 @@ stage_packages() {
   mapfile -t pkgs < <(pkg_list)
   if [ "$APPLY" = 0 ]; then
     mount_chroot_fs
+    local archives="$ROOT/var/cache/apt/archives"
+    mkdir -p "$APT_CACHE" "$archives"
+    mountpoint -q "$archives" && die "already mounted: $archives"
+    mount --bind "$APT_CACHE" "$archives"
+    CHROOT_MOUNTS=("$archives" "${CHROOT_MOUNTS[@]}")
     runner=(chroot "$ROOT")
+  fi
+  install_packages
+}
+
+# Scope the temporary service policy to offline APT, including failure paths.
+# The parent shell keeps its own EXIT trap for the chroot mounts.
+install_packages() (
+  if [[ $APPLY == 0 ]]; then
+    local policy="$ROOT/usr/sbin/policy-rc.d" tmp
+    tmp=$(mktemp -d "$ROOT/usr/sbin/.gs865-policy.XXXXXXXX")
+    trap 'restore_policy' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    printf '#!/bin/sh\nexit 101\n' > "$tmp/new"
+    chmod 0755 "$tmp/new"
+    if [[ -f $policy || -L $policy ]]; then
+      mv -T -- "$policy" "$tmp/original"
+    elif [[ -e $policy ]]; then
+      die "unexpected service policy: $policy"
+    fi
+    ln -T -- "$tmp/new" "$policy"
   fi
   if [ "$APT_UPDATE" = 1 ]; then
     "${runner[@]}" apt-get update -qq
   fi
   "${runner[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${pkgs[@]}"
+)
+
+restore_policy() {
+  if [[ -e $tmp/original || -L $tmp/original ]]; then
+    mv -fT -- "$tmp/original" "$policy" || exit 1
+  elif [[ $policy -ef $tmp/new ]]; then
+    rm -f -- "$policy" || exit 1
+  fi
+  rm -f -- "$tmp/new" || exit 1
+  rmdir -- "$tmp" || exit 1
 }
 declare -a CHROOT_MOUNTS=()
 mount_chroot_fs() {
@@ -476,29 +539,43 @@ stage_config() {
     echo "$NEW_HOSTNAME" > "$ROOT/etc/hostname"
     printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\t\tlocalhost ip6-localhost ip6-loopback\n' \
       "$NEW_HOSTNAME" > "$ROOT/etc/hosts"
-    cat > "$ROOT/etc/apt/sources.list" <<EOF
-deb $MIRROR $SUITE main contrib non-free non-free-firmware
-deb $MIRROR ${SUITE}-updates main contrib non-free non-free-firmware
-deb $SECURITY_MIRROR ${SUITE}-security main contrib non-free non-free-firmware
-EOF
-    configure_root_uuid
+    write_sources
+    if [[ $MEDIUM == ufs ]]; then
+      configure_root_uuid
+    else
+      # init-sd mounts the loop image before switch_root.
+      printf '# Root mounted by init-sd.\n' > "$ROOT/etc/fstab"
+    fi
     ln -sf "/usr/share/zoneinfo/$NEW_TIMEZONE" "$ROOT/etc/localtime"
     echo "$NEW_TIMEZONE" > "$ROOT/etc/timezone" 2>/dev/null || true
-    printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > "$ROOT/etc/ssh/sshd_config.d/10-gs865.conf" 2>/dev/null || {
-      mkdir -p "$ROOT/etc/ssh/sshd_config.d";
-      printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > "$ROOT/etc/ssh/sshd_config.d/10-gs865.conf"; }
-    command -v openssl >/dev/null && printf 'root:%s\n' "$(openssl passwd -6 "$ROOT_PASSWORD")" > "$ROOT/etc/shadow.tmp" && \
-      awk -F: 'NR==FNR{h[$1]=$2;next} $1=="root"{$2=h["root"]}1' OFS=: "$ROOT/etc/shadow.tmp" "$ROOT/etc/shadow" > "$ROOT/etc/shadow.new" && \
-      mv "$ROOT/etc/shadow.new" "$ROOT/etc/shadow" && rm -f "$ROOT/etc/shadow.tmp"
-# Force a password change at first login: set the shadow last-changed day to 0 (1970-01-01).
-    if command -v chage >/dev/null && chage -R "$ROOT" -d 0 root 2>/dev/null; then
-      log "root password set to the default; it must be changed at first login"
-    else
-      awk -F: 'BEGIN{OFS=":"} $1=="root"{$3=0} {print}' "$ROOT/etc/shadow" > "$ROOT/etc/shadow.new" && \
-        mv "$ROOT/etc/shadow.new" "$ROOT/etc/shadow"
-      log "root password set to the default; it must be changed at first login (shadow edit)"
-    fi
+    mkdir -p "$ROOT/etc/default"
+    printf 'LANG=C.UTF-8\n' > "$ROOT/etc/default/locale"
+    mkdir -p "$ROOT/etc/ssh/sshd_config.d" "$ROOT/etc/apt/apt.conf.d"
+    printf 'PermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' > "$ROOT/etc/ssh/sshd_config.d/10-gs865.conf"
+    printf 'APT::Periodic::Unattended-Upgrade "0";\n' > "$ROOT/etc/apt/apt.conf.d/99-gs865-manual-upgrades"
+    # Use target account tools so shadow ownership and permissions are preserved.
+    local hash
+    hash=$(printf '%s\n' "$ROOT_PASSWORD" | openssl passwd -6 -stdin)
+    [[ $hash == '$6$'* ]] || die 'cannot hash initial password'
+    printf 'root:%s\n' "$hash" | chroot "$ROOT" chpasswd -e
+    chroot "$ROOT" chage -d 0 root
   fi
+}
+
+# Never reset host identities during --apply or a configuration refresh.
+finalize_server() {
+  [[ $APPLY == 0 && -n $ROOT && $ROOT != / ]] || die 'expected a fresh root'
+  local unit
+  for unit in ssh.service ssh.socket smartmontools.service; do
+    if [[ -f $ROOT/usr/lib/systemd/system/$unit ]]; then
+      systemctl --root="$ROOT" disable "$unit"
+    fi
+  done
+  rm -f -- "$ROOT"/etc/ssh/ssh_host_*_key{,.pub}
+  mkdir -p "$ROOT/var/lib/dbus"
+  rm -f -- "$ROOT/etc/machine-id" "$ROOT/var/lib/dbus/machine-id"
+  install -m 0444 /dev/null "$ROOT/etc/machine-id"
+  ln -s /etc/machine-id "$ROOT/var/lib/dbus/machine-id"
 }
 
 # ------------------------------------------------------------- 4. payload --
@@ -509,7 +586,7 @@ stage_payload() {
     mkdir -p "$(dirname "$dst")"; install -m 0644 "$src" "$dst"
   done
   local f
-  for f in gs865-usb-gadget gs865-bt-address gs865-avrcp-volume gs865-baud-rollback; do
+  for f in gs865-grow-rootfs gs865-rtc-anchor gs865-usb-gadget gs865-bt-address gs865-avrcp-volume gs865-baud-rollback; do
     [ -f "$(R usr/local/sbin/$f)" ] && chmod 0755 "$(R usr/local/sbin/$f)"
   done
   for f in gs865-audio.sh gs865-capture-on.sh; do
@@ -695,6 +772,7 @@ stage_verify() {
   for f in "${REQUIRED_FILES[@]}"; do
     [ -e "$(R "$f")" ] || { printf '   %s[--]%s missing file: %s\n' "$c_r" "$c_0" "$f"; fail=$((fail+1)); }
   done
+  chk "RTC helper executable" test -x "$(R usr/local/sbin/gs865-rtc-anchor)"
   step "firmware (uncompressed files for the stock kernel)"
   local path
   for f in "${REQUIRED_FW[@]}"; do
@@ -704,6 +782,17 @@ stage_verify() {
       fail=$((fail+1))
     fi
   done
+  if [[ $APPLY == 0 && $FRESH_CHECK == 1 ]]; then
+    local unit
+    chk 'root password change required' awk -F: '$1=="root" && $2 ~ /^\$/ && $3==0 {found=1} END {exit !found}' "$ROOT/etc/shadow"
+    chk 'empty machine-id' test ! -s "$ROOT/etc/machine-id"
+    chk 'no SSH host keys' sh -c 'for key in "$1"/etc/ssh/ssh_host_*_key; do [ ! -e "$key" ] || exit 1; done' sh "$ROOT"
+    for unit in ssh.service ssh.socket smartmontools.service; do
+      if [[ -f $ROOT/usr/lib/systemd/system/$unit ]]; then
+        chk "disabled: $unit" test "$(systemctl --root="$ROOT" is-enabled "$unit" 2>/dev/null || :)" = disabled
+      fi
+    done
+  fi
   step "unit enabled"
   local u
   local -a ctl=(systemctl)
@@ -724,7 +813,6 @@ stage_verify() {
     chk "HDMI DRM card0"          test -e /dev/dri/card0
     chk "sound card card0"              test -e /proc/asound/card0
     chk "BT controller visible"            sh -c 'command -v btmgmt >/dev/null && btmgmt info >/dev/null 2>&1'
-    chk "watchdog device"            test -e /dev/watchdog0
     chk "NVMe tools available"            command -v nvme
   fi
   echo
@@ -738,6 +826,7 @@ have_stage packages  && stage_packages
 have_stage config    && stage_config
 have_stage payload   && stage_payload
 have_stage net       && stage_net
+if have_stage bootstrap && have_stage config; then finalize_server; fi
 have_stage boot      && stage_boot
 rc=0
 if have_stage verify; then stage_verify || rc=$?; fi

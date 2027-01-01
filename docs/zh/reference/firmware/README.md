@@ -13,7 +13,7 @@ SD 和 UFS 使用同一份固件清单。Debian 13 的 `non-free-firmware` 组�
 
 ## 安装与检查
 
-[UFS 安装脚本](../../../../rootfs/gs865-rootfs.sh)和 [SD 制卡步骤](../../installation/sd.md)直接安装这三个 Debian 包。`verify` 阶段检查上面 12 个未压缩文件是否存在且非空。要看驱动实际请求的文件及加载结果，在运行中的 Debian 上执行：
+SD 和 UFS 均由 [Server 配置脚本](../../../../rootfs/gs865-rootfs.sh)安装这三个 Debian 包。`verify` 阶段检查上面 12 个未压缩文件是否存在且非空。要看驱动实际请求的文件及加载结果，在运行中的 Debian 上执行：
 
 ```sh
 dpkg-query -W firmware-atheros firmware-qcom-soc firmware-realtek

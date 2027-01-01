@@ -15,11 +15,11 @@ lsblk -o NAME,SIZE,FSTYPE,PARTLABEL,MOUNTPOINTS
 
 根应来自 `/dev/loopN`。确认 OpenABL 使用槽 `a`，板载 UFS 上这六个分区名称唯一且均未挂载。两个 `boot` 各 96 MiB，两个 `recovery` 各 100 MiB，`vm-system_a` 为 128 MiB。在主机按第 1.6 节重新校验该设备的原厂备份，确认四个 Android 镜像和 `vm-system_a.img` 齐全。按分区名识别，设备编号会变。
 
-在主机上完成[共同构建步骤](../getting-started.md#3-从源码构建-linux)。把仓库的 `rootfs/`、`build/kernel/artifacts/modules/` 和同次构建的 `build/kernel/build/include/config/kernel.release` 按原路径复制到板子。板端联网后进入包含 `rootfs/` 和 `build/` 的目录。
+在主机上完成[共同构建步骤](../getting-started.md#3-从源码构建-linux)。把仓库的 `rootfs/`、`build.conf`、`sources.conf`、`scripts/build-config.py`、`scripts/kernel_artifacts.py` 和整个 `build/kernel/artifacts/` 按原路径复制到板子。板端联网后进入包含 `rootfs/` 和 `build/` 的目录。
 
 ```sh
 sudo apt update
-sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl kmod e2fsprogs dosfstools cpio gzip diffutils
+sudo apt install python3 debootstrap debian-archive-keyring gpgv ca-certificates openssl kmod e2fsprogs dosfstools cpio gzip diffutils
 ./rootfs/gs865-rootfs.sh --check-host
 ```
 
@@ -34,15 +34,14 @@ sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl
 (
     set -eu
     findmnt -n -o SOURCE / | grep -Eq "^/dev/loop[0-9]+$"
-    krel=$(cat build/kernel/build/include/config/kernel.release)
-    test -s "build/kernel/artifacts/modules/lib/modules/$krel/modules.dep"
+    krel=$(python3 scripts/kernel_artifacts.py verify)
     sudo rootfs/gs865-rootfs.sh --region cn --target /dev/disk/by-partlabel/userdata --mkfs --erase-android \
          --stage bootstrap,packages,config,payload,net
     mountpoint -q build/rootfs-mnt
     sudo mkdir -p build/rootfs-mnt/lib/modules
     sudo cp -a "build/kernel/artifacts/modules/lib/modules/$krel" build/rootfs-mnt/lib/modules/
     sudo depmod -b build/rootfs-mnt "$krel"
-    sudo rootfs/gs865-rootfs.sh --target build/rootfs-mnt --stage verify
+    sudo rootfs/gs865-rootfs.sh --target build/rootfs-mnt --stage verify --verify-fresh
     sudo umount build/rootfs-mnt
 )
 ```
@@ -67,7 +66,7 @@ read -r root_uuid
 GS865_ROOTFS_UUID="$root_uuid" ./scripts/build-initramfs.sh -i init-ufs -f
 ```
 
-将 `build/initrd-init-ufs.gz`、`build/kernel/artifacts/Image` 和 `build/kernel/artifacts/gs865.dtb` 按原路径复制到板端。
+将 `build/initrd-init-ufs.gz` 按原路径复制到板端。内核和设备树沿用第 4.1 节复制的那一套。
 
 ## 4.4 板端：写入启动分区
 
@@ -85,7 +84,8 @@ gzip -dc build/initrd-init-ufs.gz | cpio -i --quiet --to-stdout rootfs.uuid
 > **`--boot-mkfs` 将清空 `vm-system_a`**。
 
 ```sh
-sudo rootfs/gs865-rootfs.sh --boot /dev/disk/by-partlabel/vm-system_a --boot-mkfs --stage boot
+python3 scripts/kernel_artifacts.py verify &&
+    sudo rootfs/gs865-rootfs.sh --boot /dev/disk/by-partlabel/vm-system_a --boot-mkfs --stage boot
 ```
 
 成功后关机，取出 SD 卡，再上电，按[首次启动](first-boot.md)核对是否从内部 UFS 启动。

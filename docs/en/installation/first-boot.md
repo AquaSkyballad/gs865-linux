@@ -15,16 +15,27 @@ OpenABL uses its existing settings at power-on. If a countdown appears, wait for
 
 Use a keyboard with the HDMI display, or connect the USB-C data cable to a trusted computer. On a Linux host, use `ls /dev/ttyACM*` to identify the new port. Install `tio` with `sudo apt install tio`, run `tio /dev/ttyACM0` with the actual port name and press Enter.
 
-### 5.2.1 UFS
+### 5.2.1 Server login (SD and UFS)
 
-**First login:** A new UFS system built with `rootfs/gs865-rootfs.sh` on the host or installed on the board defaults to user `root` and initial password `gs865`. The USB serial console logs in as `root` automatically. You must change the password on first login. At `Current password:`, enter the initial password. If you see `New password:` straight away, enter a new password and confirm it when prompted. Passwords are not echoed.
+The initial username and password are both `root` unless you set a custom password during configuration. Change the password on first login, before connecting to a network. At `Current password:`, enter the initial password. At `New password:`, enter a new password and confirm it. Input is not echoed. If a serial session goes straight to a shell, run `passwd` immediately.
 
 > [!IMPORTANT]
-> If you set `--root-password` or `GS865_ROOTPW` during `config`, use that initial password. UFS allows password-based SSH login as `root`. Change the password before connecting to a network. USB serial autologin remains enabled.
+> USB serial and the debug UART automatically log in as `root`, even after a password change. You can disable automatic login if needed.
 
-### 5.2.2 SD card
+### 5.2.2 Optional SSH setup
 
-Use `root` and the password set with `passwd` when building the card. The manual SD image has no UFS default password. The USB serial service installed in the card guide also logs in automatically.
+OpenSSH is installed but disabled. The image contains no SSH host keys. On each board, generate its own host keys and add your trusted client’s public key (one line) to `/root/.ssh/authorized_keys`. Never copy the client’s private key to the board. Root password login over SSH is disabled.
+
+```sh
+ssh-keygen -A
+install -d -m 700 /root/.ssh
+nano /root/.ssh/authorized_keys
+chmod 600 /root/.ssh/authorized_keys
+ssh-keygen -lf /root/.ssh/authorized_keys && systemctl enable --now ssh.service
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Compare the host key fingerprint with the one shown by your SSH client before accepting it.
 
 ## 5.3 Verify the boot device
 

@@ -12,45 +12,24 @@ Continue from section 3 in the **`gs865-linux` repository root on the Linux host
 ```sh
 sudo apt update
 sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs kmod cpio gzip
+sudo apt install python3 dosfstools mtools util-linux android-sdk-libsparse-utils fastboot
 # x86_64 hosts only; skip this line on native arm64
 sudo apt install qemu-user qemu-user-binfmt
-./rootfs/gs865-rootfs.sh --check-host
+./build.sh check && ./build.sh rootfs --target ufs --check-host
 ```
 
-Wait for `bootstrap prerequisites found` before creating an image. For `Exec format error` or signature errors, [fix the host environment](../troubleshooting/README.md#build-failures) first.
+`./build.sh check` checks the packer’s tool list without accessing a device. `mtools` provides `mcopy` and `mmd`; `android-sdk-libsparse-utils` provides `img2simg`. Wait for both checks to succeed before creating an image. For `Exec format error` or signature errors, [fix the host environment](../troubleshooting/README.md#build-failures) first.
 
 ## 4.2 Create the Debian 13 image
 
 > [!TIP]
 > The example selects official Debian mirrors. In mainland China, replace `--region global` with `--region cn` to use Tsinghua University TUNA. [Custom mirrors](../reference/linux/README.md#debian-mirrors)
 
-Run the entire block together. It creates a 6 GiB `build/root.img` and stops if a file or symlink already exists there. The final `-f` replaces `build/initrd-init-ufs.gz`. To keep an existing build, move its complete set of files aside first.
+Run as a regular user with sudo access. The first command creates `build/root.img` (6 GiB by default) and `build/rootfs.uuid`. The second builds the matching initramfs. Neither replaces existing outputs. Save any existing set together before starting. If only the second step fails, retry that step without recreating the filesystem.
 
 ```sh
-(
-    set -eu
-    ./rootfs/gs865-rootfs.sh --check-host
-    mkdir -p build
-    image=build/root.img
-    test ! -e "$image" && test ! -L "$image" || exit 1
-    krel=$(cat build/kernel/build/include/config/kernel.release)
-    test -s "build/kernel/artifacts/modules/lib/modules/$krel/modules.dep"
-    truncate -s 6G "$image"
-    mkfs.ext4 -U random -L gs865-root "$image"
-    mp=$(mktemp -d "$PWD/build/ufs-root.XXXXXXXX")
-    sudo mount -o loop "$image" "$mp"
-    trap 'sudo umount "$mp" && rmdir "$mp"' EXIT
-    sudo rootfs/gs865-rootfs.sh --region global --target "$mp" --stage bootstrap,packages,config,payload,net
-    sudo mkdir -p "$mp/lib/modules"
-    sudo cp -a "build/kernel/artifacts/modules/lib/modules/$krel" "$mp/lib/modules/"
-    sudo depmod -b "$mp" "$krel"
-    sudo rootfs/gs865-rootfs.sh --target "$mp" --stage verify
-    sudo umount "$mp"
-    trap - EXIT
-    rmdir "$mp"
-    e2fsck -fn "$image"
-    ./scripts/build-initramfs.sh -i init-ufs -f
-)
+./build.sh rootfs --target ufs --region global &&
+    ./build.sh initramfs --target ufs
 ```
 
 Look for `health check passed` and `Initramfs:`. Keep `build/root.img`, `build/rootfs.uuid` and `build/initrd-init-ufs.gz` together and leave the image unmounted.
@@ -63,7 +42,6 @@ Look for `health check passed` and `Initramfs:`. Keep `build/root.img`, `build/r
 `pack` works with the board disconnected. Leave `build/root.img` unmounted. The output directory `build/fastboot/` must not exist. To keep multiple builds, use the same `--images DIRECTORY` on every script command for a given pair.
 
 ```sh
-sudo apt install python3 dosfstools mtools e2fsprogs util-linux cpio android-sdk-libsparse-utils fastboot
 ./scripts/fastboot-ufs.py pack &&
     ./scripts/fastboot-ufs.py verify
 ```

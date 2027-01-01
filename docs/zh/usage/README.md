@@ -2,7 +2,7 @@
 
 [English](../../en/usage/README.md)
 
-以下命令在**已登录的 GS865** 上运行。先[改好初始密码](../installation/first-boot.md)。UFS 系统自带 NetworkManager、BlueZ 和 ALSA 工具；精简 SD 系统用 NetworkManager 管理网络，蓝牙和板级服务需另行配置。
+以下命令在**已登录的 GS865** 上运行。先[改好初始密码](../installation/first-boot.md)。SD 和 UFS 均包含 NetworkManager、BlueZ 和音频工具。
 
 ## 连接网络
 
@@ -26,7 +26,7 @@ nmcli connection show --active
 
 ## 扫描蓝牙设备
 
-让外设进入可发现状态。在 UFS 系统上打开 `bluetoothctl`，依次输入 `power on`、`scan on`。看到设备名称后输入 `scan off` 停止扫描，`quit` 退出。
+让外设进入可发现状态。打开 `bluetoothctl`，依次输入 `power on`、`scan on`。看到设备名称后输入 `scan off` 停止扫描，`quit` 退出。
 
 ## HDMI
 
@@ -38,7 +38,17 @@ aplay -D hw:CARD=GS865WCD9385,DEV=1 stereo-48k-s16.wav
 amixer -c GS865WCD9385 cset name='PRI_MI2S_RX Audio Mixer MultiMedia2' off
 ```
 
-## 检查 UFS 系统
+## 手动扩容 UFS 根文件系统
+
+先备份文件并保持供电稳定。只在从 UFS 启动后执行。第一条命令只读检查，核对设备与 UUID 后，在第二条命令提示时输入 `GROW`。工具将 ext4 扩至现有 `userdata` 分区大小，不改 GPT、不格式化；从 SD 卡启动时会拒绝扩容。
+
+```sh
+gs865-grow-rootfs --check
+gs865-grow-rootfs
+df -h /
+```
+
+## 检查 Server 系统
 
 把同版本仓库放在板上，在仓库根目录运行：
 

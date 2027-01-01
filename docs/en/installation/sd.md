@@ -9,51 +9,20 @@ Continue from section 3 in the **`gs865-linux` repository root on the Linux host
 Skip the second line (QEMU) on native arm64 hosts.
 
 ```sh
-sudo apt install mmdebstrap debian-archive-keyring e2fsprogs dosfstools kmod
+sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs dosfstools kmod
 sudo apt install qemu-user qemu-user-binfmt
-./scripts/build-initramfs.sh -i init-sd
+./build.sh rootfs --target sd --check-host && ./build.sh initramfs --target sd
 ```
 
 ## 4.2 Create the Debian root image for the card
 
-Run the block together. Set the `root` password when `passwd` prompts. The resulting `build/sd/root.img` includes matching modules and the USB serial service. The service logs in as `root` automatically, so connect the USB-C debug port only to a trusted host. Move any existing image of that name aside first.
+Run the image builder as a regular user with sudo access. Save any existing `build/sd/root.img` elsewhere first. The SD image uses the same Server packages, firmware, audio routing and board services as UFS.
 
 ```sh
-(
-    set -eu
-    image=build/sd/root.img
-    mkdir -p build/sd
-    test ! -e "$image" && test ! -L "$image" || exit 1
-    krel=$(cat build/kernel/build/include/config/kernel.release)
-    test -s "build/kernel/artifacts/modules/lib/modules/$krel/modules.dep"
-    truncate -s 6G "$image"
-    mkfs.ext4 -L gs865-root "$image"
-    mp=$(mktemp -d "$PWD/build/sd-root.XXXXXXXX")
-    sudo mount -o loop "$image" "$mp"
-    trap 'sudo umount "$mp" && rmdir "$mp"' EXIT
-    sudo mmdebstrap --architectures=arm64 \
-        --components=main,contrib,non-free-firmware \
-        --include=systemd,systemd-sysv,udev,kmod,ca-certificates,openssh-server,alsa-utils,iw,rfkill,network-manager,sudo \
-        --include=firmware-atheros,firmware-qcom-soc,firmware-realtek \
-        trixie "$mp" \
-        'deb https://deb.debian.org/debian/ trixie main contrib non-free-firmware' \
-        'deb https://deb.debian.org/debian/ trixie-updates main contrib non-free-firmware' \
-        'deb https://security.debian.org/debian-security/ trixie-security main contrib non-free-firmware'
-    sudo chroot "$mp" passwd root
-    sudo mkdir -p "$mp/lib/modules"
-    sudo cp -a "build/kernel/artifacts/modules/lib/modules/$krel" "$mp/lib/modules/"
-    sudo depmod -b "$mp" "$krel"
-    sudo install -Dm755 rootfs/payload/usr/local/sbin/gs865-usb-gadget "$mp/usr/local/sbin/gs865-usb-gadget"
-    sudo install -Dm644 rootfs/payload/etc/systemd/system/gs865-usb-gadget.service "$mp/etc/systemd/system/gs865-usb-gadget.service"
-    sudo systemctl --root="$mp" enable gs865-usb-gadget.service serial-getty@ttyGS0.service
-    sudo umount "$mp"
-    trap - EXIT
-    rmdir "$mp"
-    e2fsck -fn "$image"
-)
+./build.sh rootfs --target sd --region global
 ```
 
-Wait for `e2fsck` to pass before writing the card. This minimal system installs only the USB serial service from the repository. See [Linux support](../reference/linux/README.md) for the other board services.
+Wait for `e2fsck` to pass before writing the card. See [first login](first-boot.md) for the initial password and SSH setup.
 
 ## 4.3 Partition and format
 

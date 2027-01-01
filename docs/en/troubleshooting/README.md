@@ -41,7 +41,7 @@ OpenABL can boot without showing a menu. [OpenABL 1.2 on the GS865 does not resp
 
 Compare `uname -r` and `ls /lib/modules` on the board. If several peripherals are missing, start by locating the modules built with the kernel.
 
-- **No Wi-Fi adapter:** Check `nmcli device status`. On UFS, inspect [driver binding](../reference/linux/README.md#board-services) with `journalctl -b -u gs865-wifi-rebind.service`.
+- **No Wi-Fi adapter:** Check `nmcli device status`. Inspect [driver binding](../reference/linux/README.md#board-services) with `journalctl -b -u gs865-wifi-rebind.service`.
 - **Bluetooth needs pairing after a reboot:** Check for a stable controller address in `bluetoothctl show` and inspect `bluetoothctl devices Paired`. See [address and pairing records](../reference/linux/README.md#board-services).
 - **HDMI picture without sound:** Check the receiver volume and [enable the HDMI route](../usage/README.md#hdmi) with the specified WAV format.
-- **UFS shows only 6 GiB:** `df -h /` shows filesystem space. `lsblk` shows the partition size. A fastboot installation retains the image size without automatic expansion.
+- **UFS shows only 6 GiB:** Fastboot preserves the image size. Compare `df -h /` with `lsblk`, then [expand the filesystem manually](../usage/README.md#expand-the-ufs-root-filesystem).

@@ -195,33 +195,24 @@ Check for `scripts/`, `boot/` and `rootfs/`. Run the remaining build commands fr
 
 ### 3.3 Build the kernel, device tree and modules
 
-The first run downloads the kernel source to `build/upstream-linux`. The build directory `build/kernel` must not exist yet. Set `JOBS` to limit parallelism. For example, prefix the command with `JOBS=8` to run up to eight jobs at once.
+If you have an older `build/` directory, unmount its images, save any files you need (including `root.img` and `rootfs.uuid`) and clear it manually. There is no automatic migration. The first build downloads the pinned Linux commit to `build/cache/linux.git`. `build/kernel` must not exist yet. Set `JOBS=8` to limit parallelism to eight jobs. See [configuration and caching](reference/linux/README.md#build-settings-and-cache).
 
 ```sh
-./scripts/build-kernel.sh
+./build.sh kernel
 ```
 
-Depending on the host, the build can take ten minutes to several tens of minutes. When `Artifacts:` appears, check `build/kernel/artifacts/` for `Image`, `gs865.dtb` and `modules/`. Keep all three from the same build.
+Depending on the host, the build can take ten minutes to several tens of minutes. When `Artifacts:` appears, run `./build.sh verify-kernel`. It prints the release after checking `Image`, `gs865.dtb`, `kernel.release` and `modules/` against `SHA256SUMS`. Keep `build/kernel/artifacts/` together.
 
 ### 3.4 Prepare BusyBox
 
-Both routes need a **statically linked arm64 BusyBox**. Prepare it on the host now. The next page builds the startup image for your chosen route. If `build/busybox-aarch64` is already in place, go straight to the next step.
+Both routes need a statically linked arm64 BusyBox. Install `debian-archive-keyring` on the host, then run the following as a regular user. This uses private APT indexes, not the host’s package sources or foreign architectures.
 
 ```sh
-mkdir -p build
-sudo dpkg --add-architecture arm64 && sudo apt update
-cd build && apt download busybox-static:arm64
-cd ..
-dpkg-deb -x build/busybox-static_*_arm64.deb build/busybox-arm64
-cp build/busybox-arm64/usr/bin/busybox build/busybox-aarch64
+sudo apt install debian-archive-keyring
+./build.sh busybox --region global
 ```
 
-<details>
-<summary>When APT does not offer arm64 packages</summary>
-
-If the host APT mirrors do not carry arm64 packages, download the arm64 `.deb` from [Debian’s busybox-static page](https://packages.debian.org/trixie/arm64/busybox-static/download) into `build/` and run the extraction and copy commands above. Keep just one matching `.deb` in `build/`. If the package uses `bin/busybox`, copy from that path to the same destination.
-
-</details>
+The tool reuses a valid `build/busybox-aarch64` or extracts the cached package before trying the network. You can also supply your own static arm64 executable at that path.
 
 ### 3.5 Choose an installation route
 

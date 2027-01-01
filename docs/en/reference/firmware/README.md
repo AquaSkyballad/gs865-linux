@@ -13,7 +13,7 @@ SD and UFS use the same firmware list. Debian 13 provides `firmware-atheros`, `f
 
 ## Installation and checks
 
-The [UFS installer](../../../../rootfs/gs865-rootfs.sh) and [SD instructions](../../installation/sd.md) install these three Debian packages directly. The `verify` stage checks the 12 uncompressed files above for existence and nonzero size. To see which files drivers request and how loading proceeds, run on the running Debian system:
+Both SD and UFS use the [Server configuration script](../../../../rootfs/gs865-rootfs.sh) to install all three packages. The `verify` stage checks the 12 uncompressed files above for existence and nonzero size. To see which files drivers request and how loading proceeds, run on the running Debian system:
 
 ```sh
 dpkg-query -W firmware-atheros firmware-qcom-soc firmware-realtek

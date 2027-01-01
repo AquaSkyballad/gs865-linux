@@ -1,0 +1,69 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Recover a lower bound for UTC without setting the PMIC clock."""
+import argparse
+import os
+from pathlib import Path
+import tempfile
+import time
+
+RTC = Path('/sys/class/rtc/rtc0/since_epoch')
+SYNCED = Path('/run/systemd/timesync/synchronized')
+STATE = Path('/var/lib/gs865-rtc-anchor/anchor')
+# Reject old epochs and implausible jumps from a reset or replaced RTC.
+MIN_UTC = 1577836800  # 2020-01-01
+MAX_UTC = 4102444800  # 2100-01-01
+MAX_ELAPSED = 366 * 86400
+
+
+def counter():
+    try:
+        value = int(RTC.read_text(encoding='ascii'))
+    except (OSError, ValueError):
+        return None
+    return value if 0 < value < 2**32 else None
+
+
+def save():
+    # The marker is volatile and is touched after timesyncd synchronizes.
+    if not SYNCED.is_file():
+        return
+    ticks = counter()
+    utc = int(time.time())
+    if not MIN_UTC <= utc < MAX_UTC:
+        return
+    with tempfile.NamedTemporaryFile(dir=STATE.parent, delete=False) as tmp:
+        path = Path(tmp.name)
+        try:
+            tmp.write(f'{utc} {ticks or 0}\n'.encode('ascii'))
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(path, STATE)
+        finally:
+            path.unlink(missing_ok=True)
+
+
+def restore():
+    if SYNCED.is_file():
+        return
+    try:
+        utc, saved = map(int, STATE.read_text(encoding='ascii').split())
+    except (FileNotFoundError, ValueError):
+        return
+    if not MIN_UTC <= utc < MAX_UTC or not 0 <= saved < 2**32:
+        return
+    ticks = counter()
+    if saved and ticks is not None and 0 <= ticks - saved <= MAX_ELAPSED:
+        utc += ticks - saved
+    # A missing RTC still leaves the last synchronized UTC as a floor.
+    if time.time() < utc < MAX_UTC and not SYNCED.is_file():
+        time.clock_settime(time.CLOCK_REALTIME, utc)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('restore', 'save'))
+    if parser.parse_args().action == 'restore':
+        restore()
+    else:
+        save()

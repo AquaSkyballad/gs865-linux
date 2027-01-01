@@ -47,4 +47,6 @@ Present only in the vendor device tree, not enumerated on the board:
 
 ## RTC
 
-PM8150 contains the RTC (`rtc0`). With the box unplugged, the RTC keeps counting from the coin cell, so time is retained across power loss; both the time base and the alarm registers are readable. Register writes are gated by SPMI arbitration.
+The PM8150 RTC (`rtc0`) needs a working backup cell to keep counting without main power. The GS865 uses it as a counter, not as a source of absolute UTC. SPMI restricts setting the RTC.
+
+After `systemd-timesyncd` synchronizes, `gs865-rtc-save.timer` periodically saves UTC and the available counter. On boot, `gs865-rtc-restore.service` advances system time by the elapsed count. If the counter is missing, moves backwards or jumps by more than 366 days, only the saved UTC is used as a lower bound. Without a saved time, startup proceeds normally. Network synchronization is needed for accurate time after a reset.

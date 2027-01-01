@@ -198,35 +198,26 @@ cd "$HOME/gs865-linux"
 
 ### 3.3 编译内核、设备树和模块
 
-首次运行自动拉取内核源码到 `build/upstream-linux`。构建目录 `build/kernel` 必须尚不存在。想限制并行任务数，可以在命令前加 `JOBS` 参数，如  `JOBS=8` 会限制为8线程。
+如有旧版 `build/`，请先卸载镜像，另存 `root.img`、`rootfs.uuid` 等需要保留的文件，再手动清空旧目录。工具不会自动迁移。首次构建将指定的 Linux 提交下载到 `build/cache/linux.git`。构建前 `build/kernel` 应不存在。可在命令前加 `JOBS=8` 限制并行任务数。见[构建配置与缓存](reference/linux/README.md#构建配置与缓存)。
 
 ```sh
-./scripts/build-kernel.sh
+./build.sh kernel
 ```
 
 构建系统可能花费十到数十分钟不等，具体取决于你的电脑配置。
 
-看到 `Artifacts:` 后，确认 `build/kernel/artifacts/` 中有 `Image`、`gs865.dtb` 和 `modules/`。三者要来自同一次构建。
+看到 `Artifacts:` 后，执行 `./build.sh verify-kernel`。脚本根据 `SHA256SUMS` 校验 `Image`、`gs865.dtb`、`kernel.release` 和 `modules/`，通过后输出内核版本。请整套保存 `build/kernel/artifacts/`。
 
 ### 3.4 准备 BusyBox
 
-两条路线都需要一份**静态链接的 arm64 BusyBox**。先在主机上准备它，启动镜像在下一步按路线生成。已在 `build/busybox-aarch64` 准备好该文件时，直接选择下一步。
+两条路线都需要静态链接的 arm64 BusyBox。在主机上安装 `debian-archive-keyring` 后，以普通用户运行构建命令。工具使用独立的 APT 索引，不修改主机软件源和外来架构设置。
 
 ```sh
-mkdir -p build
-sudo dpkg --add-architecture arm64 && sudo apt update
-cd build && apt download busybox-static:arm64
-cd ..
-dpkg-deb -x build/busybox-static_*_arm64.deb build/busybox-arm64
-cp build/busybox-arm64/usr/bin/busybox build/busybox-aarch64
+sudo apt install debian-archive-keyring
+./build.sh busybox --region cn
 ```
 
-<details>
-<summary>APT 源不提供 arm64 包时</summary>
-
-若主机的 APT 源不提供 arm64 软件包，可以从 [Debian 的 busybox-static 页面](https://packages.debian.org/trixie/arm64/busybox-static/download)下载 arm64 `.deb` 到 `build/`，再执行上面的解包和复制命令。`build/` 中只保留一个匹配的 `.deb`。如果包内路径是 `bin/busybox`，从该路径复制到同一目标。
-
-</details>
+工具优先复用有效的 `build/busybox-aarch64`，其次从缓存包解压，缺少缓存时才下载。也可以自行在该路径提供静态链接的 arm64 可执行文件。
 
 ### 3.5 选择安装方式
 
