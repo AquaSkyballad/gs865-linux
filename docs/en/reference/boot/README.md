@@ -9,6 +9,20 @@ OpenABL is a drop-in replacement for the ABL (Android bootloader) with a graphic
 
 `Boot mode` chooses Linux or Android and `Boot source` selects the boot medium. `Auto` prefers internal volumes. Both Linux routes load the kernel, device tree and `initrd.gz` named in [`extlinux.conf`](../../../../boot/extlinux/extlinux.conf). The selected initramfs then mounts the root filesystem.
 
+## OpenABL 1.2
+
+For normal installation use the [upstream prebuilt image](../../getting-started.md#22-download-and-verify-openabl-12). Only a local build needs Docker with support for amd64 containers. Use a separate checkout on the host with tag v1.2 and the `sm8250` target:
+
+```sh
+cd "$HOME" &&
+    git clone --branch v1.2 --depth 1 https://github.com/OpenHandheldCollective/OpenABL.git &&
+    cd OpenABL &&
+    ./build.sh sm8250 &&
+    sha256sum build/out/abl_signed-SM8250.elf
+```
+
+Compare the output with `build/out/abl_signed-SM8250.elf.sha256` from the same build. This checks the local artifact only; it does not guarantee byte-for-byte identity with the upstream release.
+
 ## UFS
 
 OpenABL enters fastboot if it finds no boot entry or cannot launch the selected image. After handoff to Linux, the initramfs handles root mount failures.

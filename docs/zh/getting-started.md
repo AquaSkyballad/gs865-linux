@@ -25,7 +25,7 @@
 
 ```sh
 sudo apt update
-sudo apt install git python3 usbutils adb fastboot
+sudo apt install git python3 usbutils adb fastboot curl
 sudo apt install qdl
 ```
 
@@ -127,41 +127,52 @@ fastboot -s "$serial" getvar unlocked
 
 记录当前槽位，按输出选择下一步：
 
-- **已装 OpenABL：** `product: OpenABL` 表示已安装，兼容时直接进入第 3 节。UFS 双镜像脚本要求已解锁的 OpenABL 1.2、双槽且当前槽为 `a`。
+- **已装 OpenABL：** 若显示 `product: OpenABL` 和 `version-bootloader: 1.2`，跳到第 3 节，无需重复刷写。其他版本先停止，不要直接降级。UFS 双镜像脚本还要求已解锁、双槽且当前槽为 `a`。
 - **原厂引导器：** 以下示例适用于已解锁、当前槽为 `a` 且允许 fastboot 写入 `abl_a` 的设备。
 
 > [!WARNING]
 > 若无法确认槽位、引导器限制写入或只能通过 EDL 安装，先停在这里。第 1 节的 EDL 命令只用于读取备份。保留原槽位和 GPT，参见 [fastboot 排错](troubleshooting/README.md#fastboot)。
 
-### 2.2 构建 OpenABL
+### 2.2 下载并校验 OpenABL 1.2
 
-在主机上准备好能运行 amd64 容器的 Docker。以下命令从主目录开始，单独下载 OpenABL v1.2，在它自己的仓库里为 GS865 构建 `sm8250` 镜像：
+使用[上游 v1.2 发布页](https://github.com/OpenHandheldCollective/OpenABL/releases/tag/v1.2)的 **SM8250** 镜像。
+
+在第 2.1 节的同一个终端中下载镜像和校验文件，先用固定的 SHA256 校验镜像，再核对上游校验文件：
 
 ```sh
-cd "$HOME" &&
-    git clone --branch v1.2 --depth 1 https://github.com/OpenHandheldCollective/OpenABL.git &&
-    cd OpenABL &&
-    ./build.sh sm8250 &&
-    sha256sum build/out/abl_signed-SM8250.elf
+mkdir -p "$HOME/gs865-openabl-v1.2" && cd "$HOME/gs865-openabl-v1.2" || exit 1
+url=https://github.com/OpenHandheldCollective/OpenABL/releases/download/v1.2
+abl=abl_signed-SM8250.elf
+curl -fL "$url/$abl" -o "$abl" &&
+    curl -fL "$url/$abl.sha256" -o "$abl.sha256" &&
+    printf '%s  %s\n' '628dbff74f5b570b897c14725f2c36ff2ca5fe018998e2c248a3d15d906ccef9' "$abl" | sha256sum -c - &&
+    sha256sum -c "$abl.sha256"
 ```
 
-将结果与 `build/out/abl_signed-SM8250.elf.sha256` 中的校验值对照。两者相同再继续。
+两次均显示 `abl_signed-SM8250.elf: OK` 才能继续。下载或校验失败时停止，不要刷写。
+
+> [!WARNING]
+> [OpenABL v1.4](https://github.com/OpenHandheldCollective/OpenABL/releases/tag/v1.4) 已移除本项目依赖的 `extlinux` 入口，不能用它替代 v1.2。
+
+> [!NOTE]
+> 如需自行构建，见[可选的源码构建](reference/boot/README.md#openabl-12)。
 
 ### 2.3 写入当前槽的 ABL
 
-在 `OpenABL` 目录再次核对设备、当前槽位和目标容量：
+留在第 2.2 节的下载目录，重新核对设备、解锁状态、当前槽位和目标容量：
 
 ```sh
 fastboot devices
+fastboot -s "$serial" getvar unlocked
 fastboot -s "$serial" getvar current-slot
 fastboot -s "$serial" getvar partition-size:abl_a
 ```
 
 > [!CAUTION]
-> 下一步替换 `abl_a`。确认序列号与 2.1 节一致，当前槽为 `a`，`abl_a` 为 1 MiB，且已经完成了 1.6 节的备份。刷写时保持供电和 USB 连接稳定。
+> 本指南只写 `abl_a`，不要按上游通用说明同时写两个槽。确认只连接了第 2.1 节的设备、序列号一致、`unlocked: yes`、当前槽为 `a`、`abl_a` 为 1 MiB，且已按第 1.6 节校验备份并备好[恢复工具](installation/recovery.md)。保留 `abl_b`、`xbl` 和 `xbl_config`，刷写时保持供电和 USB 连接稳定。
 
 ```sh
-fastboot -s "$serial" flash abl_a build/out/abl_signed-SM8250.elf
+fastboot -s "$serial" flash abl_a abl_signed-SM8250.elf
 ```
 
 `Sending` 和 `Writing` 均显示 `OKAY`，并出现 `Finished` 后才重启。若失败，保留输出。无论能否进入 fastboot，都按[引导器恢复步骤](installation/recovery.md)处理。

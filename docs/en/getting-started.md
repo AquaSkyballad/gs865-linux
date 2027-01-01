@@ -25,7 +25,7 @@ Run the following on the host. Install the USB, backup and bootloader tools:
 
 ```sh
 sudo apt update
-sudo apt install git python3 usbutils adb fastboot
+sudo apt install git python3 usbutils adb fastboot curl
 sudo apt install qdl
 ```
 
@@ -124,41 +124,52 @@ fastboot -s "$serial" getvar unlocked
 
 Record the active slot and use the output to decide what to do next:
 
-- **OpenABL already installed:** If `product: OpenABL` is shown and the version suits your route, continue at section 3. The UFS image installer requires unlocked OpenABL 1.2 with two slots and `a` active.
+- **OpenABL already installed:** If you see `product: OpenABL` and `version-bootloader: 1.2`, skip to section 3 without reflashing. For any other version, stop rather than downgrading in place. The UFS installer also requires an unlocked device with two slots and `a` active.
 - **Factory bootloader:** The example below requires an unlocked device with slot `a` active and permission to flash `abl_a` over fastboot.
 
 > [!WARNING]
 > Stop here if you cannot identify the active slot, the bootloader restricts writes or the device requires EDL installation. Section 1 covers EDL reads only. Keep the slot and GPT intact. See [fastboot troubleshooting](troubleshooting/README.md#fastboot).
 
-### 2.2 Build OpenABL
+### 2.2 Download and verify OpenABL 1.2
 
-Prepare Docker on the host with support for amd64 containers. Start in your home directory. These commands download OpenABL v1.2 into its own checkout and build the `sm8250` image for the GS865:
+Use the **SM8250** image from the [upstream v1.2 release](https://github.com/OpenHandheldCollective/OpenABL/releases/tag/v1.2).
+
+In the same terminal as section 2.1, download the image and checksum file. Check the image against the pinned SHA256 first, then against the upstream checksum file:
 
 ```sh
-cd "$HOME" &&
-    git clone --branch v1.2 --depth 1 https://github.com/OpenHandheldCollective/OpenABL.git &&
-    cd OpenABL &&
-    ./build.sh sm8250 &&
-    sha256sum build/out/abl_signed-SM8250.elf
+mkdir -p "$HOME/gs865-openabl-v1.2" && cd "$HOME/gs865-openabl-v1.2" || exit 1
+url=https://github.com/OpenHandheldCollective/OpenABL/releases/download/v1.2
+abl=abl_signed-SM8250.elf
+curl -fL "$url/$abl" -o "$abl" &&
+    curl -fL "$url/$abl.sha256" -o "$abl.sha256" &&
+    printf '%s  %s\n' '628dbff74f5b570b897c14725f2c36ff2ca5fe018998e2c248a3d15d906ccef9' "$abl" | sha256sum -c - &&
+    sha256sum -c "$abl.sha256"
 ```
 
-Compare the digest with `build/out/abl_signed-SM8250.elf.sha256`. Continue only if they match.
+Continue only if both checks print `abl_signed-SM8250.elf: OK`. If any download or check fails, stop without flashing.
+
+> [!WARNING]
+> [OpenABL v1.4](https://github.com/OpenHandheldCollective/OpenABL/releases/tag/v1.4) removed support for the `extlinux` boot entries this project relies on. Do not use it in place of v1.2.
+
+> [!NOTE]
+> To build OpenABL yourself, see the [optional source build instructions](reference/boot/README.md#openabl-12).
 
 ### 2.3 Write ABL to the active slot
 
-From the `OpenABL` directory, recheck the device, active slot and target size:
+Stay in the download directory from section 2.2. Recheck the device, unlock status, active slot and target size:
 
 ```sh
 fastboot devices
+fastboot -s "$serial" getvar unlocked
 fastboot -s "$serial" getvar current-slot
 fastboot -s "$serial" getvar partition-size:abl_a
 ```
 
 > [!CAUTION]
-> This replaces `abl_a`. Confirm the serial from section 2.1, active slot `a`, a 1 MiB `abl_a` and a verified backup. Keep power and USB connected. Leave `abl_b`, `xbl` and `xbl_config` intact.
+> Write only `abl_a`, not both slots as in the generic upstream instructions. Confirm that only the device from section 2.1 is connected, its serial matches, `unlocked: yes`, slot `a` is active and `abl_a` is 1 MiB. Verify the backup as in section 1.6 and have [recovery tools](installation/recovery.md) ready. Leave `abl_b`, `xbl` and `xbl_config` intact. Keep power and USB connected.
 
 ```sh
-fastboot -s "$serial" flash abl_a build/out/abl_signed-SM8250.elf
+fastboot -s "$serial" flash abl_a abl_signed-SM8250.elf
 ```
 
 Wait for `OKAY` on both `Sending` and `Writing`, followed by `Finished`. On failure, save the output. Stay in fastboot if it is still available and follow [bootloader recovery](installation/recovery.md) even if the device no longer appears in fastboot.

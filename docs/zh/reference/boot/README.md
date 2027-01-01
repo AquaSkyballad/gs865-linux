@@ -9,6 +9,20 @@ OpenABL 是带图形启动菜单的 ABL(Android bootloader)替代品，刷入 `a
 
 `Boot mode` 选择 Linux 或 Android；`Boot source` 选择允许读取的介质。`Auto` 优先内部卷。两条 Linux 路线都加载 [`extlinux.conf`](../../../../boot/extlinux/extlinux.conf) 指定的内核、设备树和 `initrd.gz`，之后由各自的 initramfs 挂载根系统。
 
+## OpenABL 1.2
+
+普通安装使用[上游预编译镜像](../../getting-started.md#22-下载并校验-openabl-12)。只有自行编译时才需要能运行 amd64 容器的 Docker。在主机上另建源码目录，固定使用 v1.2 和 `sm8250` 目标：
+
+```sh
+cd "$HOME" &&
+    git clone --branch v1.2 --depth 1 https://github.com/OpenHandheldCollective/OpenABL.git &&
+    cd OpenABL &&
+    ./build.sh sm8250 &&
+    sha256sum build/out/abl_signed-SM8250.elf
+```
+
+将输出与同一构建生成的 `build/out/abl_signed-SM8250.elf.sha256` 比对。此检查只针对本地产物，不保证与上游发布文件逐字节相同。
+
 ## UFS
 
 OpenABL 找不到可用启动项或无法启动所选镜像时会进入 fastboot。控制权交给 Linux 后，根文件系统挂载失败由 initramfs 处理。
