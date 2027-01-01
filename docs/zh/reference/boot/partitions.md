@@ -55,7 +55,7 @@ python3 scripts/make-gpt.py verify --lun 4 --sectors 524288 \
 
 ## UFS 安装对 Android 分区的影响
 
-Recovery 自带内核。为避免 Android 或 Recovery 启动后格式化 Debian 根分区 `userdata`，两种 UFS 安装方式都会先清除 `boot_a`、`boot_b`、`recovery_a`、`recovery_b`。仅制作启动 SD 卡不执行此操作。
+Recovery 自带内核。为避免 Android 或 Recovery 启动后格式化 Debian 根分区 `userdata`，fastboot 安装脚本会先清除 `boot_a`、`boot_b`、`recovery_a`、`recovery_b`。仅制作启动 SD 卡不执行此操作。
 
 `super`（6 GiB）存放 Android 动态分区。UFS 安装保留它，不将其用作交换空间。若自行改作 swap 或其他存储，恢复 Android 时须另备匹配的 `super` 镜像；分区备份工具不备份 `super` 或 `userdata`。
 

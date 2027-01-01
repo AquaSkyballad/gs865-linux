@@ -48,7 +48,7 @@ findmnt -n -o SOURCE,FSTYPE,UUID /
 
 内核版本应与构建结果一致（Linux 7.2 对应 `7.2.0-gs865`）。
 
-- **UFS：** 根为 `ext4`，源设备与 `readlink -f /dev/disk/by-partlabel/userdata` 输出一致，UUID 与打包或板端安装时记录的值相同。fastboot 安装后，文件系统保持镜像大小，示例为 6 GiB。
+- **UFS：** 根文件系统为 `ext4`，来源与 `readlink -f /dev/disk/by-partlabel/userdata` 一致，UUID 与 fastboot 打包时记录的值相同。安装后文件系统保持镜像大小，示例为 6 GiB。
 - **SD 卡：** 根为 `/dev/loopN`，用 `findmnt /mnt/bootimg` 可以看到承载 `root.img` 的卡分区。
 
 确认无误后，继续[连接网络和使用外设](../usage/README.md)。启动介质不对或没有登录提示时，见[排错](../troubleshooting/README.md)。

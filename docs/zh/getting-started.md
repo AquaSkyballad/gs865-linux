@@ -227,6 +227,3 @@ sudo apt install debian-archive-keyring
 | --- | --- | --- |
 | [用 fastboot 安装到 UFS](installation/ufs.md) | 日常从内部存储启动，无需 SD 卡 | 清除双槽 Android 启动和恢复镜像，覆盖 `userdata` 和 `vm-system_a` |
 | [制作启动 SD 卡](installation/sd.md) | 保留 Android、体验 Debian 或制作救援盘 | 格式化 SD 卡，启动文件和 Debian 都在卡上 |
-
-> [!NOTE]
-> 已经从 SD 卡启动 Debian，也可以[直接在板上安装 UFS](installation/ufs-from-sd.md)。它替代 fastboot 安装，同样会清除双槽 Android 启动和恢复镜像，并覆盖内部系统和用户数据。

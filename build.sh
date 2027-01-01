@@ -24,8 +24,8 @@ Commands:
                                 build a host-side Debian root.img only
 
 Settings: build.conf and sources.conf; optional overrides in local.conf.
-Only fetch, kernel and busybox support --offline. Use the standalone rootfs
-script for device installation. Back up images before clearing legacy build/.
+Only fetch, kernel and busybox support --offline. Build commands do not
+flash devices. Back up images before clearing legacy build/.
 
 Examples:
   ./build.sh check

@@ -1,14 +1,12 @@
 #!/bin/bash
-# gs865-rootfs.sh - build or refresh the Debian root filesystem on the GS865.
+# gs865-rootfs.sh - prepare a Debian root directory or refresh a running GS865.
 #
-# Stages: bootstrap | packages | config | payload | net | boot | verify | all
+# Stages: bootstrap | packages | config | payload | net | verify | all
 # Data:   rootfs/payload (text only, no binaries)
 # Usage:  --check-host checks bootstrap prerequisites without writing files.
-#         --apply refreshes the running root; --target builds into a new one.
+#         --apply refreshes the running root; --target takes a directory, not a device.
 #         --verify-fresh checks first-login and machine identity defaults offline.
 #         --medium sd|ufs selects the root mount policy, not the package set.
-#         --stage boot --boot PARTITION writes only the UFS boot files.
-#         --mkfs on userdata requires --erase-android (both boot and recovery slots).
 #         --region cn (default) uses TUNA; --region global uses Debian.
 #         --mirror and --security-mirror override the corresponding URLs.
 #         --dry-run prints the selected stages without mounting or writing.
@@ -17,7 +15,7 @@ set -Eeuo pipefail
 
 VERSION="2.0"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Build artifacts and temporary mount points live under build/ by default.
+# Store the package cache and UFS image UUID under build/ by default.
 WORKDIR="${GS865_BUILD_DIR:-$(cd "$SELF_DIR/.." && pwd)/build}"
 
 REGION="${GS865_REGION:-}"
@@ -33,16 +31,7 @@ WIFI_PSK="${GS865_WIFI_PSK:-}"
 WIFI_IFACE="${GS865_WIFI_IFACE:-wlp1s0}"
 STAGES=""
 TARGET=""
-TARGET_IS_DEV=0
-MOUNTPOINT=""
-DO_MKFS=0
-ERASE_ANDROID=0
 APPLY=0
-BOOT_DEV=""
-BOOT_MKFS=0
-KERNEL_IMG=""
-DTB_IMG=""
-INITRD_IMG=""
 PAYLOAD="${GS865_PAYLOAD:-}"
 APT_UPDATE=1
 DRY_RUN=0
@@ -64,7 +53,7 @@ PKGS_MEDIA=(bluez pipewire pipewire-pulse pipewire-alsa wireplumber
             pulseaudio-utils v4l-utils)
 PKGS_FW=(firmware-atheros firmware-qcom-soc firmware-realtek)
 PKGS_ADMIN=(sudo gnupg acl attr logrotate unattended-upgrades needrestart
-            debootstrap debian-archive-keyring)
+            debian-archive-keyring)
 PKGS_OBS=(pciutils usbutils lm-sensors lsof psmisc file jq bc linux-cpupower htop
           i2c-tools evtest gpiod device-tree-compiler tcpdump strace)
 PKGS_BOOT=(cpio zstd xz-utils gzip)
@@ -178,16 +167,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --medium)        MEDIUM="${2:?}"; shift 2 ;;
     --target)        TARGET="${2:?}"; shift 2 ;;
-    --mkfs)          DO_MKFS=1; shift ;;
-    --erase-android) ERASE_ANDROID=1; shift ;;
-    --mountpoint)    MOUNTPOINT="${2:?}"; shift 2 ;;
     --apply)         APPLY=1; shift ;;
     --stage)         STAGES="${2:?}"; shift 2 ;;
-    --boot)          BOOT_DEV="${2:?}"; shift 2 ;;
-    --boot-mkfs)     BOOT_MKFS=1; shift ;;
-    --kernel)        KERNEL_IMG="${2:?}"; shift 2 ;;
-    --dtb)           DTB_IMG="${2:?}"; shift 2 ;;
-    --initrd)        INITRD_IMG="${2:?}"; shift 2 ;;
     --payload)       PAYLOAD="${2:?}"; shift 2 ;;
     --wifi-iface)    WIFI_IFACE="${2:?}"; shift 2 ;;
     --wifi-ssid)     WIFI_SSID="${2:?}"; shift 2 ;;
@@ -220,12 +201,32 @@ PAYLOAD="${PAYLOAD:-$SELF_DIR/rootfs-payload}"
 have_stage() { case ",$STAGES," in *",$1,"*|*",all,"*) return 0 ;; esac; return 1; }
 
 case $MEDIUM in
-  sd) [[ $DO_MKFS == 0 && $APPLY == 0 && ! -b $TARGET && -z $BOOT_DEV ]] || die 'SD mode is for a mounted image directory only' ;;
-  ufs) ;;
+  sd|ufs) ;;
   *) die 'expected --medium sd or ufs' ;;
 esac
 
-# Resolve settings only for stages that use them, including standalone board builds.
+# Validate stages and reject device paths before resolving build settings.
+[[ $STAGES =~ ^(bootstrap|packages|config|payload|net|verify|all)(,(bootstrap|packages|config|payload|net|verify|all))*$ ]] || die "invalid stages: $STAGES"
+if [[ $FRESH_CHECK == 1 ]]; then
+  [[ $APPLY == 0 ]] && have_stage verify || die '--verify-fresh requires offline verification'
+fi
+ROOT=""
+if [[ $APPLY == 1 ]]; then
+  [[ -z $TARGET ]] || die '--apply and --target are mutually exclusive'
+  have_stage bootstrap && die 'bootstrap needs a new --target, not --apply'
+else
+  [[ -n $TARGET ]] || die 'specify --target DIRECTORY or --apply'
+  # A preview may name a directory that has not been created yet.
+  if [[ $DRY_RUN == 1 && ! -e $TARGET ]]; then
+    ROOT=$(realpath -m -- "$TARGET") || die "invalid target: $TARGET"
+  else
+    [[ -d $TARGET ]] || die "not a directory: $TARGET"
+    ROOT=$(realpath -e -- "$TARGET") || die "invalid target: $TARGET"
+  fi
+  [[ $ROOT != / && $ROOT != /dev && $ROOT != /dev/* ]] || die 'expected a root filesystem directory, not / or a device'
+fi
+
+# Resolve build settings only for offline stages that need them.
 if [ "$APPLY" = 0 ] && { have_stage bootstrap || have_stage config || have_stage packages; }; then
   values=$(python3 "$SELF_DIR/../scripts/build-config.py" \
     ${REGION:+--region "$REGION"} ${SUITE:+--suite "$SUITE"} \
@@ -242,46 +243,11 @@ if [ "$APPLY" = 0 ] && { have_stage bootstrap || have_stage config || have_stage
   fi
 fi
 
-# Validate the whole request before formatting or mounting either partition.
-if [[ $FRESH_CHECK == 1 ]]; then
-  [[ $APPLY == 0 ]] && have_stage verify || die '--verify-fresh requires offline verification'
-fi
-[[ $STAGES =~ ^(bootstrap|packages|config|payload|net|boot|verify|all)(,(bootstrap|packages|config|payload|net|boot|verify|all))*$ ]] || die "invalid stages: $STAGES"
-if [ "$APPLY" = 1 ]; then
-  [ -z "$TARGET" ] || die "--apply and --target are mutually exclusive"
-  have_stage bootstrap && die "bootstrap needs a new --target, not --apply"
-elif [ -z "$TARGET" ] && [ "$STAGES" != boot ]; then
-  die "either --apply or --target <device|dir> is required"
-fi
-if [ "$DO_MKFS" = 1 ]; then
-  [ -b "$TARGET" ] && have_stage bootstrap || die "--mkfs needs a partition and the bootstrap stage"
-fi
-if [ "$ERASE_ANDROID" = 1 ]; then
-  [[ $DO_MKFS == 1 && $TARGET == /dev/disk/by-partlabel/userdata ]] ||
-    die '--erase-android requires --target /dev/disk/by-partlabel/userdata --mkfs'
-fi
-if have_stage boot; then
-  if [ "$DO_MKFS" = 1 ] && [ -n "$BOOT_DEV" ]; then
-    die "create the root first, then rebuild init-ufs for its new UUID before writing boot files"
-  fi
-  if [ "$BOOT_MKFS" = 1 ]; then
-    [ -n "$BOOT_DEV" ] || die "--boot-mkfs requires --boot <partition>"
-  fi
-  if [ -n "$BOOT_DEV" ] && [ -n "$TARGET" ] && [ "$BOOT_DEV" -ef "$TARGET" ]; then
-    die "the root and boot partitions must be different"
-  fi
-elif [ "$BOOT_MKFS" = 1 ] || [ -n "$BOOT_DEV" ]; then
-  die "select the boot stage to use --boot or --boot-mkfs"
-fi
-if [ "$STAGES" = boot ]; then
-  [ -n "$BOOT_DEV" ] || die "specify --boot <partition>"
-  [ "$APPLY" = 0 ] && [ -z "$TARGET" ] || die "use --boot alone for the boot stage"
-fi
 if have_stage payload; then
   [ -d "$PAYLOAD" ] || die "payload directory not found: $PAYLOAD (use --payload)"
 fi
 if [ "$DRY_RUN" = 1 ]; then
-  log "[dry] profile=server medium=$MEDIUM stages=$STAGES target=${TARGET:-none} apply=$APPLY mkfs=$DO_MKFS erase-android=$ERASE_ANDROID boot=${BOOT_DEV:-none} boot-mkfs=$BOOT_MKFS"
+  log "[dry] profile=server medium=$MEDIUM stages=$STAGES target=${TARGET:-none} apply=$APPLY"
   if [[ -n ${APT_CACHE:-} ]]; then
     log "[dry] mirror=$MIRROR security-mirror=$SECURITY_MIRROR cache=$APT_CACHE"
   fi
@@ -299,98 +265,6 @@ elif [ "$APPLY" = 0 ] && have_stage packages; then
   check_arm64 || die "cannot run arm64 package scripts in the target"
 fi
 
-# Validate the entire write set before clearing either Android slot.
-ufs_target() {
-  local name=$1 mib=$2 dev sys
-  dev=$(readlink -e "/dev/disk/by-partlabel/$name") || die "missing $name"
-  sys=$(readlink -e "/sys/class/block/${dev##*/}") || die "unknown device: $dev"
-  [[ -b $dev && -f $sys/partition && $sys == */1d84000.ufshc/* ]] || die "not onboard UFS: $dev"
-  [[ $(lsblk -nrpo NAME,PARTLABEL | awk -v n="$name" '$2 == n {print $1}') == "$dev" ]] ||
-    die "missing or ambiguous UFS partition: $name"
-  [[ $(blockdev --getro "$dev") == 0 && $(blockdev --getss "$dev") == 4096 ]] || die "invalid target: $dev"
-  if (( mib )); then
-    [[ $(blockdev --getsize64 "$dev") == $((mib * 1024 * 1024)) ]] || die "unexpected size: $name"
-  fi
-  local mounts holders
-  mounts=$(lsblk -dnro MOUNTPOINTS "$dev") || die "cannot inspect mounts: $dev"
-  holders=$(ls -A "$sys/holders") || die "cannot inspect holders: $dev"
-  [[ -z $mounts && -z $holders ]] || die "in use: $dev"
-  printf '%s\n' "$dev"
-}
-
-erase_android_images() {
-  local name dev reply
-  local -a names=(boot_a boot_b recovery_a recovery_b)
-  local -A devices sizes=([boot_a]=96 [boot_b]=96 [recovery_a]=100 [recovery_b]=100)
-  for tool in dd cmp blockdev mkfs.ext4; do
-    command -v "$tool" >/dev/null || die "missing tool: $tool"
-  done
-  grep -Fzxq 'aidlux,gs865' /proc/device-tree/compatible || die 'expected a GS865'
-  [[ $(findmnt -nro SOURCE /) =~ ^/dev/loop[0-9]+$ &&
-     $(findmnt -nro SOURCE -M /mnt/bootimg) =~ ^/dev/mmcblk0p[12]$ ]] || die 'boot the GS865 SD system first'
-  [[ $(ufs_target userdata 0) == "$TARGET" ]] || die 'expected onboard userdata'
-  ufs_target vm-system_a 128 >/dev/null
-  for name in "${names[@]}"; do
-    devices[$name]=$(ufs_target "$name" "${sizes[$name]}") || die "invalid $name"
-    log "$name: ${devices[$name]} (${sizes[$name]} MiB)"
-  done
-  warn "Erase ${names[*]}, then format userdata ($TARGET). Android and user data will be lost."
-  warn 'Confirm OpenABL slot a, verified backups and an independent recovery method.'
-  [[ -t 0 ]] || die 'interactive terminal required'
-  read -r -p 'Type ERASE AND FORMAT userdata to continue: ' reply || die 'cancelled'
-  [[ $reply == 'ERASE AND FORMAT userdata' ]] || die 'cancelled'
-  for name in "${names[@]}"; do
-    dev=${devices[$name]}
-    [[ $(ufs_target "$name" "${sizes[$name]}") == "$dev" ]] || die "target changed: $name"
-    step "clearing $name"
-    dd if=/dev/zero of="$dev" bs=1M count="${sizes[$name]}" conv=fsync,notrunc,nocreat status=none || die "write failed: $name"
-    blockdev --flushbufs "$dev" || die "flush failed: $name"
-    cmp -n "$((sizes[$name] * 1024 * 1024))" "$dev" /dev/zero || die "readback failed: $name"
-  done
-  [[ $(ufs_target userdata 0) == "$TARGET" ]] || die 'userdata changed'
-}
-
-# ------------------------------------------------------- resolve target root ----
-ROOT=""
-if [ "$STAGES" = boot ]; then
-  log "mode = UFS boot files only"
-elif [ "$APPLY" = 1 ]; then
-  log "mode = refresh the running root (/)"
-elif [ -n "${TARGET:-}" ] && [ -b "$TARGET" ]; then
-  TARGET_IS_DEV=1
-  TARGET="$(readlink -f "$TARGET")"
-  [ "$(lsblk -ndo TYPE "$TARGET" 2>/dev/null)" = "part" ] || \
-    die "$TARGET is not a partition; name one (e.g. /dev/disk/by-partlabel/userdata), whole disks are refused"
-  cur_root="$(readlink -f "$(findmnt -rno SOURCE / 2>/dev/null)" 2>/dev/null)"
-  [ -z "$cur_root" ] || [ "$cur_root" != "$TARGET" ] || \
-    die "$TARGET is the running root, refusing to touch it"
-  tgt_bytes="$(blockdev --getsize64 "$TARGET" 2>/dev/null || echo 0)"
-  [ "$tgt_bytes" -ge 4294967296 ] || die "$TARGET is only $((tgt_bytes/1024/1024)) MiB; at least 4 GiB is required"
-  log "target $TARGET: $(lsblk -ndo SIZE,FSTYPE,LABEL,PARTLABEL "$TARGET" 2>/dev/null | tr -s ' ')"
-  ROOT="${MOUNTPOINT:-$WORKDIR/rootfs-mnt}"
-  mkdir -p "$ROOT"
-  if mountpoint -q "$ROOT"; then
-    [ "$DO_MKFS" = 0 ] || die "unmount $ROOT before formatting"
-    [ "$(findmnt -nr -o MAJ:MIN -M "$ROOT")" = "$(lsblk -dnro MAJ:MIN "$TARGET")" ] || die "$ROOT is mounted from another device"
-  else
-    if findmnt -rn -S "$TARGET" >/dev/null; then die "$TARGET is already mounted elsewhere"; fi
-    if [ "$DO_MKFS" = 1 ]; then
-      label=$(lsblk -dnro PARTLABEL "$TARGET") || die 'cannot determine target label'
-      if [[ $label == userdata || $ERASE_ANDROID == 1 || $TARGET -ef /dev/disk/by-partlabel/userdata ]]; then
-        [[ $ERASE_ANDROID == 1 ]] || die 'formatting userdata requires --erase-android; see the SD-to-UFS guide'
-        erase_android_images
-      fi
-      log "formatting $TARGET as ext4"
-      mkfs.ext4 -q -U random -L gs865-root -F "$TARGET"
-    fi
-    mount "$TARGET" "$ROOT"
-  fi
-elif [ -n "${TARGET:-}" ] && [ -d "$TARGET" ]; then
-  ROOT="$(realpath -e -- "$TARGET")"
-  [ "$ROOT" != / ] || die "use --apply for the running root"
-else
-  die "not a partition or directory: $TARGET"
-fi
 R() { echo "$ROOT/$1"; }
 
 if [ "$WITH_OPTIONAL" = 1 ]; then
@@ -512,9 +386,7 @@ ext4_uuid() {
 
 configure_root_uuid() {
   local dev uuid tmp
-  if [ "$TARGET_IS_DEV" = 1 ]; then
-    dev=$TARGET
-  elif mountpoint -q "$ROOT"; then
+  if mountpoint -q "$ROOT"; then
     dev=$(findmnt -nro SOURCE -M "$ROOT")
     [ -b "$dev" ] || die "not a mounted block filesystem: $ROOT"
   else
@@ -692,67 +564,7 @@ EOF
   fi
 }
 
-# ---------------------------------------------------------------- 6. boot --
-stage_boot() (
-  [ -n "$BOOT_DEV" ] || { warn "--boot not given, skipping"; return 0; }
-  [ -b "$BOOT_DEV" ] || die "not a block device: $BOOT_DEV"
-  BOOT_DEV="$(readlink -f "$BOOT_DEV")"
-  [ "$(lsblk -ndo TYPE "$BOOT_DEV" 2>/dev/null)" = "part" ] || \
-    die "$BOOT_DEV is not a partition; name one (e.g. /dev/disk/by-partlabel/vm-system_a), whole disks are refused"
-  boot_bytes="$(blockdev --getsize64 "$BOOT_DEV" 2>/dev/null || echo 0)"
-  if [ "$BOOT_MKFS" = 1 ]; then
-    [[ $(ufs_target vm-system_a 128) == "$BOOT_DEV" ]] || die 'expected onboard vm-system_a'
-  fi
-  [ "$boot_bytes" -ge 67108864 ] || die "$BOOT_DEV is only $((boot_bytes/1024/1024)) MiB; the boot partition needs at least 64 MiB"
-  step "boot: $BOOT_DEV"
-  log "target $BOOT_DEV: $(lsblk -ndo SIZE,FSTYPE,LABEL,PARTLABEL "$BOOT_DEV" 2>/dev/null | tr -s ' ')"
-  # Inputs default to the artifacts of scripts/build-kernel.sh (build/ in the repo).
-  KERNEL_IMG="${KERNEL_IMG:-$WORKDIR/kernel/artifacts/Image}"
-  DTB_IMG="${DTB_IMG:-$WORKDIR/kernel/artifacts/gs865.dtb}"
-  INITRD_IMG="${INITRD_IMG:-$WORKDIR/initrd-init-ufs.gz}"
-  [ -f "$KERNEL_IMG" ] && [ -s "$KERNEL_IMG" ] || die "kernel Image missing or empty (pass --kernel)"
-  [ -f "$INITRD_IMG" ] && [ -s "$INITRD_IMG" ] || die "UFS initramfs missing or empty (pass --initrd)"
-  [ -f "$DTB_IMG" ] && [ -s "$DTB_IMG" ] || die "dtb missing or empty (pass --dtb)"
-  # Verify the actual archive, not a cache that may belong to a newer root.
-  local root_dev=/dev/disk/by-partlabel/userdata actual embedded
-  [ -b "$root_dev" ] || die "cannot identify UFS userdata"
-  [ ! "$root_dev" -ef "$BOOT_DEV" ] || die "refusing to use userdata as the boot partition"
-  actual=$(ext4_uuid "$root_dev")
-  embedded=$(gzip -dc -- "$INITRD_IMG" | cpio -i --quiet --to-stdout rootfs.uuid) || die "cannot read rootfs.uuid from $INITRD_IMG"
-  [ "$embedded" = "$actual" ] || die "rebuild init-ufs for userdata UUID=$actual before writing boot files"
-  local mp="$WORKDIR/boot-mnt"
-  if [ "$STAGES" = boot ]; then mp="${MOUNTPOINT:-$mp}"; fi
-  mkdir -p "$mp"
-  if mountpoint -q "$mp" || findmnt -rn -S "$BOOT_DEV" >/dev/null; then
-    die "unmount $BOOT_DEV and free $mp before writing the boot partition"
-  fi
-  if [ "$BOOT_MKFS" = 1 ]; then
-    # UFS reports 4K logical blocks: ABL only reads FAT16 with 4096-byte logical sectors
-    log "formatting $BOOT_DEV as FAT16 with 4096-byte logical sectors"
-    mkfs.vfat -F 16 -S 4096 -n GS865UF "$BOOT_DEV"
-  fi
-  mount -t vfat "$BOOT_DEV" "$mp"
-  trap 'umount "$mp"' EXIT
-  mkdir -p "$mp/extlinux" "$mp/loader"
-  install -m 0755 "$KERNEL_IMG" "$mp/Image"
-  install -m 0755 "$INITRD_IMG" "$mp/initrd.gz"
-  install -m 0755 "$DTB_IMG"    "$mp/$(basename "$DTB_IMG")"
-  cat > "$mp/extlinux/extlinux.conf" <<EOF
-DEFAULT gs865
-LABEL gs865
-    LINUX Image
-    INITRD initrd.gz
-    FDT $(basename "$DTB_IMG")
-    APPEND console=tty0 console=ttyMSM0,115200n8 root=/dev/ram0 rw
-EOF
-  printf 'default gs865\ntimeout 5\n' > "$mp/loader/loader.conf"
-  sync
-  ls -l "$mp" | sed 's/^/   /'
-  umount "$mp"
-  trap - EXIT
-)
-
-# -------------------------------------------------------------- 7. verify --
+# -------------------------------------------------------------- 6. verify --
 stage_verify() {
   step "verify: health check"
   local fail=0
@@ -827,9 +639,7 @@ have_stage config    && stage_config
 have_stage payload   && stage_payload
 have_stage net       && stage_net
 if have_stage bootstrap && have_stage config; then finalize_server; fi
-have_stage boot      && stage_boot
 rc=0
 if have_stage verify; then stage_verify || rc=$?; fi
-[ "$TARGET_IS_DEV" = 1 ] && log "target $TARGET is still mounted at $ROOT"
 log "done: $VERSION"
 exit ${rc:-0}

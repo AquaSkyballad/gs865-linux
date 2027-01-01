@@ -50,6 +50,6 @@ sudo apt install qemu-user qemu-user-binfmt # 原生 arm64 主机跳过这行
 | `boot/extlinux/extlinux.conf` | 第一分区 `/extlinux/extlinux.conf` |
 | `build/sd/root.img` | 第二分区 `/root.img` |
 
-等写入完成，安全弹出，关机插卡。**第 5 节：[首次登录并核对启动介质](first-boot.md)。** 要保留 Android，请勿继续安装到 UFS。
+等写入完成，安全弹出，关机插卡。**第 5 节：[首次登录并核对启动介质](first-boot.md)。**
 > [!NOTE]
 > 受限于 OpenABL 并不能在 GS865 上正确处理 USB 设备，目前还不能在 OpenABL 阶段通过键盘调整启动设置。

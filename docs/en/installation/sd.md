@@ -53,7 +53,7 @@ Copy the files in this order. Create `extlinux/` on the first partition.
 | `boot/extlinux/extlinux.conf` | First partition `/extlinux/extlinux.conf` |
 | `build/sd/root.img` | Second partition `/root.img` |
 
-Wait for the copy to finish, eject safely and insert the card with the board powered off. **Section 5: [Log in and verify the boot device](first-boot.md).** To keep Android, do not proceed with UFS installation.
+Wait for the copy to finish, eject safely and insert the card with the board powered off. **Section 5: [Log in and verify the boot device](first-boot.md).**
 
 > [!NOTE]
 > On the GS865, you cannot use a USB keyboard to change boot settings in OpenABL.

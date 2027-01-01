@@ -222,6 +222,3 @@ Once `build/busybox-aarch64` is ready, follow one route only. Both lead to secti
 | --- | --- | --- |
 | [Install to UFS with fastboot](installation/ufs.md) | Everyday use from internal storage; no SD card needed | Erases Android boot and recovery on both slots and overwrites `userdata` and `vm-system_a` |
 | [Prepare a bootable SD card](installation/sd.md) | Keep Android, try Debian or make a rescue card | Formats the card and stores both Debian and the boot files on it |
-
-> [!NOTE]
-> Already booted Debian from SD? [Install directly on the board](installation/ufs-from-sd.md) instead of using fastboot. This also erases Android boot and recovery on both slots and replaces the internal system and user data.

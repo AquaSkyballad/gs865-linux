@@ -65,7 +65,7 @@ For `--sectors`, divide the LUN size in bytes (`blockdev --getsize64 /dev/sdX`) 
 
 ## Android partitions affected by UFS installation
 
-Recovery has its own kernel. To prevent Android or Recovery from formatting the Debian root partition (`userdata`), both UFS installers first clear `boot_a`, `boot_b`, `recovery_a` and `recovery_b`. Preparing an SD card alone does not do this.
+Recovery has its own kernel. To prevent Android or Recovery from formatting the Debian root partition (`userdata`), the fastboot installer first erases `boot_a`, `boot_b`, `recovery_a` and `recovery_b`. Preparing an SD card alone does not do this.
 
 `super` (6 GiB) holds Android dynamic partitions. UFS installation preserves it and does not configure swap there. If you repurpose it for swap or storage, restoring Android requires a matching `super` image. The partition backup tool excludes `super` and `userdata`.
 

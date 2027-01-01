@@ -48,7 +48,7 @@ findmnt -n -o SOURCE,FSTYPE,UUID /
 
 The kernel release should match your build (`7.2.0-gs865` for Linux 7.2).
 
-- **UFS:** The root is `ext4`. Its source matches `readlink -f /dev/disk/by-partlabel/userdata` and its UUID matches the one recorded at packaging or on-board installation. A fastboot installation retains the image filesystem size, 6 GiB in the example.
+- **UFS:** The root is `ext4`. Its source matches `readlink -f /dev/disk/by-partlabel/userdata` and its UUID matches the one recorded when packing the fastboot images. The filesystem retains the image size, 6 GiB in the example.
 - **SD card:** The root is `/dev/loopN`. `findmnt /mnt/bootimg` shows the card partition holding `root.img`.
 
 Continue to [networking and peripherals](../usage/README.md). For an unexpected boot device or a missing login prompt, see [troubleshooting](../troubleshooting/README.md).
