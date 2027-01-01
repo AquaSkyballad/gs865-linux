@@ -193,6 +193,8 @@ cd "$HOME/gs865-linux"
 
 Check for `scripts/`, `boot/` and `rootfs/`. Run the remaining build commands from this directory.
 
+**Full build:** After 3.2, skip to 3.5 to choose a medium. The full build command in section 4 handles 3.3 and 3.4 automatically. The next two subsections are only for step-by-step builds.
+
 ### 3.3 Build the kernel, device tree and modules
 
 If you have an older `build/` directory, unmount its images, save any files you need (including `root.img` and `rootfs.uuid`) and clear it manually. There is no automatic migration. The first build downloads the pinned Linux commit to `build/cache/linux.git`. `build/kernel` must not exist yet. Set `JOBS=8` to limit parallelism to eight jobs. See [configuration and caching](reference/linux/README.md#build-settings-and-cache).
@@ -216,7 +218,7 @@ The tool reuses a valid `build/busybox-aarch64` or extracts the cached package b
 
 ### 3.5 Choose an installation route
 
-Once `build/busybox-aarch64` is ready, follow one route only. Both lead to section 5, First boot.
+Follow one route only. Build as a regular user; the builder calls sudo to mount and configure the root image. Both lead to section 5, First boot.
 
 | Section 4 | When to use it | What changes |
 | --- | --- | --- |

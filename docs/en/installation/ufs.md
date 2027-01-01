@@ -5,7 +5,7 @@
 Continue from section 3 in the **`gs865-linux` repository root on the Linux host**. Only the optional Debian reboot command in section 4.4 runs on the board.
 
 > [!CAUTION]
-> This route replaces the internal system and user data. To keep Android, [prepare an SD card](sd.md). If you have not checked the board, made backups and built the kernel, [start at section 1](../getting-started.md).
+> This route replaces the internal system and user data. To keep Android, [prepare an SD card](sd.md). If you have not checked the board, made backups and prepared the build host, [start at section 1](../getting-started.md).
 
 ## 4.1 Check the host
 
@@ -15,35 +15,33 @@ sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl
 sudo apt install python3 dosfstools mtools util-linux android-sdk-libsparse-utils fastboot
 # x86_64 hosts only; skip this line on native arm64
 sudo apt install qemu-user qemu-user-binfmt
-./build.sh check && ./build.sh rootfs --target ufs --check-host
+./build.sh ufs --check-host
 ```
 
-`./build.sh check` checks the packer’s tool list without accessing a device. `mtools` provides `mcopy` and `mmd`; `android-sdk-libsparse-utils` provides `img2simg`. Wait for both checks to succeed before creating an image. For `Exec format error` or signature errors, [fix the host environment](../troubleshooting/README.md#build-failures) first.
+`./build.sh ufs --check-host` checks the packer’s tool list without accessing a device. `mtools` provides `mcopy` and `mmd`; `android-sdk-libsparse-utils` provides `img2simg`. Wait for the check to succeed before creating an image. For `Exec format error` or signature errors, [fix the host environment](../troubleshooting/README.md#build-failures) first.
 
 ## 4.2 Create the Debian 13 image
 
 > [!TIP]
 > The example selects official Debian mirrors. In mainland China, replace `--region global` with `--region cn` to use Tsinghua University TUNA. [Custom mirrors](../reference/linux/README.md#debian-mirrors)
 
-Run as a regular user with sudo access. The first command creates `build/root.img` (6 GiB by default) and `build/rootfs.uuid`. The second builds the matching initramfs. Neither replaces existing outputs. Save any existing set together before starting. If only the second step fails, retry that step without recreating the filesystem.
+Run as a regular user with sudo access. Move any existing `build/root.img`, `build/rootfs.uuid`, `build/initrd-init-ufs.gz` and `build/fastboot/` aside together. The command prepares the kernel and BusyBox, creates the root image, builds the initramfs using its UUID, then packs and verifies the pair. No device connection is needed.
 
 ```sh
-./build.sh rootfs --target ufs --region global &&
-    ./build.sh initramfs --target ufs
+./build.sh ufs --region global
 ```
 
-Look for `health check passed` and `Initramfs:`. Keep `build/root.img`, `build/rootfs.uuid` and `build/initrd-init-ufs.gz` together and leave the image unmounted.
+Wait for `Server build complete: ufs`. On failure keep completed outputs and [retry individual steps](../reference/linux/README.md#full-builds).
 
 > [!NOTE]
 > `build/root.img` is a sparse file. Its apparent size is 6 GiB, but the space it occupies on the host depends on its contents and is typically under 2 GB for this build.
 
-## 4.3 Pack and verify
+## 4.3 Recheck the image pair
 
-`pack` works with the board disconnected. Leave `build/root.img` unmounted. The output directory `build/fastboot/` must not exist. To keep multiple builds, use the same `--images DIRECTORY` on every script command for a given pair.
+Verification runs automatically. You can repeat the offline check before flashing:
 
 ```sh
-./scripts/fastboot-ufs.py pack &&
-    ./scripts/fastboot-ufs.py verify
+./scripts/fastboot-ufs.py verify
 ```
 
 | File in `build/fastboot/` | Purpose |

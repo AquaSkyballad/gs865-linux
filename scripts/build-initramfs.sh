@@ -90,8 +90,13 @@ install -m 755 -- "$root/boot/$init" "$scratch/root/init"
 if [[ $init == init-ufs ]]; then
     printf '%s\n' "$uuid" > "$scratch/root/rootfs.uuid"
     chmod 644 "$scratch/root/rootfs.uuid"
-    uuid_tmp=$(mktemp "$uuid_file.XXXXXXXX")
-    install -m 644 "$scratch/root/rootfs.uuid" "$uuid_tmp"
+    if [[ -e $uuid_file || -L $uuid_file ]]; then
+        [[ -f $uuid_file && ! -L $uuid_file && $(<"$uuid_file") == "$uuid" ]] ||
+            die 'Existing build/rootfs.uuid does not match; restore the matching image and UUID together.'
+    else
+        uuid_tmp=$(mktemp "$uuid_file.XXXXXXXX")
+        install -m 644 "$scratch/root/rootfs.uuid" "$uuid_tmp"
+    fi
 fi
 ln -s busybox "$scratch/root/bin/sh"
 # Normalise timestamps so two builds of the same inputs are byte-identical.
@@ -107,7 +112,7 @@ else
     ln -T -- "$scratch/initrd.gz" "$output"
 fi
 if [[ $init == init-ufs ]]; then
-    mv -fT -- "$uuid_tmp" "$uuid_file"
+    if [[ -n $uuid_tmp ]]; then ln -T -- "$uuid_tmp" "$uuid_file"; fi
     printf 'UFS root filesystem UUID: %s\n' "$uuid" >&2
 fi
 printf 'Initramfs: %s\n' "$output"

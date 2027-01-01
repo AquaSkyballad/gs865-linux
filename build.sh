@@ -11,7 +11,8 @@ usage() {
 Usage: ./build.sh COMMAND [OPTIONS]
 
 Commands:
-  check                         check build tools, UFS packaging tools and repository inputs
+  sd|ufs [OPTIONS]              build and verify a fresh Server image set
+  check                         check build tools, SD/UFS packaging tools and repository inputs
   status                        show available cached sources and artifacts
   config [KEY ...]              show effective settings, or selected values
   fetch [--offline]             cache pinned Linux sources and prepare BusyBox
@@ -20,6 +21,8 @@ Commands:
   verify-kernel [DIR]           verify kernel artifacts and print their release
   initramfs --target NAME [OPTIONS]
                                 build init-sd or init-ufs
+  sd-boot check-tools|pack|verify
+                                package or check the SD boot partition only
   rootfs --target sd|ufs [OPTIONS]
                                 build a host-side Debian root.img only
 
@@ -30,6 +33,8 @@ flash devices. Back up images before clearing legacy build/.
 Examples:
   ./build.sh check
   ./build.sh status
+  ./build.sh sd --dry-run
+  ./build.sh ufs --check-host
   ./build.sh kernel --incremental
   ./build.sh initramfs --target ufs --force
   ./build.sh rootfs --target ufs --check-host
@@ -90,6 +95,8 @@ status() {
     need_file 'BusyBox' "$ROOT/build/busybox-aarch64" || missing=1
     need_file 'SD initramfs' "$ROOT/build/initrd-init-sd.gz" || missing=1
     need_file 'UFS initramfs' "$ROOT/build/initrd-init-ufs.gz" || missing=1
+    need_file 'SD boot image' "$ROOT/build/sd/boot.fat32.img" || :
+    need_file 'SD boot checksum' "$ROOT/build/sd/boot.fat32.img.sha256" || :
     need_file 'SD root image' "$ROOT/build/sd/root.img" || :
     need_file 'UFS root image' "$ROOT/build/root.img" || missing=1
     need_file 'UFS UUID record' "$ROOT/build/rootfs.uuid" || missing=1
@@ -114,9 +121,12 @@ status() {
 }
 
 check() {
-    local missing=0 tool path cross
+    local missing=0 tool path cross medium=${1:-all}
     cross=$("${config[@]}" cross_compile)
-    local -a tools=(bash git tar make cpp dtc depmod python3 cpio gzip file blkid apt-get dpkg-deb "${cross}gcc")
+    local -a tools=(bash python3 cpio gzip file blkid apt-get dpkg-deb flock)
+    if [[ $medium == all || ! -d $ROOT/build/kernel/artifacts ]]; then
+        tools+=(git tar make cpp dtc depmod bc bison flex "${cross}gcc")
+    fi
     for tool in "${tools[@]}"; do
         if command -v "$tool" >/dev/null 2>&1; then
             printf '[ready]   tool                 %s\n' "$tool"
@@ -132,8 +142,8 @@ check() {
         "$ROOT/scripts/build-kernel.sh" \
         "$ROOT/scripts/build-initramfs.sh" \
         "$ROOT/rootfs/gs865-rootfs.sh" \
-        "$ROOT/boot/init-sd" \
-        "$ROOT/boot/init-ufs"; do
+        "$ROOT/boot/init-"{sd,ufs}; do
+        if [[ $medium != all && $path == "$ROOT/boot/init-"* && $path != "$ROOT/boot/init-$medium" ]]; then continue; fi
         if [[ -x $path ]]; then
             printf '[ready]   executable           %s\n' "${path#"$ROOT"/}"
         else
@@ -142,8 +152,12 @@ check() {
         fi
     done
 
-    # Use the packer's own dependency list without opening images or a device.
-    if ! python3 "$ROOT/scripts/fastboot-ufs.py" check-tools; then
+    need_file 'boot configuration' "$ROOT/boot/extlinux/extlinux.conf" || missing=1
+    if [[ $medium != ufs ]] && ! python3 "$ROOT/scripts/sd-boot.py" check-tools; then
+        echo '[missing] SD packaging tools: see docs/en/installation/sd.md (section 4.1)' >&2
+        missing=1
+    fi
+    if [[ $medium != sd ]] && ! python3 "$ROOT/scripts/fastboot-ufs.py" check-tools; then
         echo '[missing] UFS packaging tools: see docs/en/installation/ufs.md (section 4.1)' >&2
         missing=1
     fi
@@ -156,6 +170,105 @@ check() {
     fi
 
     return "$missing"
+}
+
+build_medium() {
+    local medium=$1 mode=build path value key id
+    shift
+    local build=$ROOT/build kernel=$ROOT/build/kernel
+    local packer=$ROOT/scripts/sd-boot.py image=$build/sd/root.img
+    local -a outputs=("$build/initrd-init-$medium.gz")
+    while (($#)); do
+        case $1 in
+            -h|--help)
+                cat <<'EOF'
+Usage: ./build.sh sd|ufs [OPTIONS]
+  --region NAME  --suite NAME  --mirror URL  --security-mirror URL
+  --image-size SIZE  --linux-repo URL_OR_PATH  --jobs N
+  --dry-run       show the plan and settings without building
+  --check-host    check tools for this medium without building
+
+Build a fresh Server image set without writing a device. Existing kernel
+artifacts are verified and reused. Move existing target outputs aside
+first, or use the individual commands to finish an interrupted build.
+EOF
+                return 0 ;;
+            --check-host|--dry-run)
+                [[ $mode == build ]] || die 'choose only one preview or check mode'
+                mode=$1 ;;
+            --region|--suite|--mirror|--security-mirror|--image-size|--linux-repo|--jobs)
+                (($# >= 2)) && [[ -n $2 && $2 != -* ]] || die "missing value for $1"
+                # Share CLI overrides with the config reader in every stage.
+                key=${1#--}
+                key=${key^^}
+                if [[ $key == JOBS ]]; then export JOBS="$2"
+                else export "GS865_${key//-/_}=$2"; fi
+                shift ;;
+            *) die "unknown $medium build option: $1" ;;
+        esac
+        shift
+    done
+    if [[ $medium == sd ]]; then
+        outputs+=("$image" "$build/sd/boot.fat32.img" "$build/sd/boot.fat32.img.sha256")
+    else
+        packer=$ROOT/scripts/fastboot-ufs.py
+        image=$build/root.img
+        outputs+=("$image" "$build/rootfs.uuid" "$build/fastboot")
+    fi
+    local -a rootfs=("$ROOT/scripts/build-rootfs.sh" --target "$medium")
+    if [[ $mode == --dry-run ]]; then
+        "${rootfs[@]}" --dry-run
+        if [[ -e $kernel/artifacts ]]; then echo 'kernel=verify and reuse'; else echo 'kernel=build'; fi
+        printf 'steps: check -> kernel -> busybox -> rootfs -> initramfs -> %s pack -> verify\n' "${packer##*/}"
+        printf 'requires unused output: %s\n' "${outputs[@]}"
+        return 0
+    fi
+    if [[ $mode == --check-host ]]; then
+        check "$medium"
+        "${rootfs[@]}" --check-host
+        return 0
+    fi
+
+    # The kernel, BusyBox and APT caches are shared by both media.
+    exec 9<"$ROOT"
+    flock -n 9 || die 'another full build is running in this checkout'
+    [[ ! -L $build && ! -L $kernel && ! -L $kernel/artifacts ]] || die 'symlinked build or kernel path'
+    if [[ $medium == sd ]]; then
+        [[ ! -L $build/sd && ( ! -e $build/sd || -d $build/sd ) ]] || die 'invalid build/sd directory'
+    else
+        [[ ! -v GS865_ROOTFS_UUID && ! -v GS865_ROOT_PARTUUID ]] || die 'unset root UUID overrides for a new UFS build'
+    fi
+    for path in "${outputs[@]}"; do
+        [[ ! -e $path && ! -L $path ]] || die "output exists: $path; save the set or continue with individual commands"
+    done
+    check "$medium"
+    "${rootfs[@]}" --check-host
+    if [[ -e $kernel/artifacts ]]; then
+        if [[ -e $kernel/.gs865-managed ]]; then
+            value=$(python3 "$ROOT/scripts/kernel_artifacts.py" source-key)
+            [[ -f $kernel/.kernel-inputs && $(<"$kernel/.kernel-inputs") == "$value" ]] ||
+                die 'kernel inputs changed; review and rebuild the kernel separately'
+        fi
+        echo 'Reusing kernel artifacts:'
+    else
+        "$ROOT/scripts/build-kernel.sh"
+    fi
+    python3 "$ROOT/scripts/kernel_artifacts.py" verify
+    "$ROOT/scripts/prepare-busybox.sh"
+    "${rootfs[@]}"
+    if [[ $medium == ufs ]]; then
+        id=$(blkid -p -s UUID -o value "$image")
+        [[ -n $id && -f $build/rootfs.uuid && ! -L $build/rootfs.uuid && $(<"$build/rootfs.uuid") == "$id" ]] ||
+            die 'UFS filesystem and rootfs.uuid differ'
+    else
+        # The standalone SD packer intentionally needs no root image.
+        value=$(debugfs -R 'cat /etc/gs865-kernel.sha256' "$image")
+        [[ $(sha256sum < "$kernel/artifacts/SHA256SUMS") == "$value  -" ]] || die 'SD kernel and root image differ'
+    fi
+    "$ROOT/scripts/build-initramfs.sh" --init "init-$medium"
+    python3 "$packer" pack
+    python3 "$packer" verify
+    printf 'Server build complete: %s. No device written.\n' "$medium"
 }
 
 run_kernel() {
@@ -211,6 +324,7 @@ if [[ -e $ROOT/build/upstream-linux || -L $ROOT/build/upstream-linux ||
     esac
 fi
 case $command in
+    sd|ufs) build_medium "$command" "$@" ;;
     config) exec "${config[@]}" "$@" ;;
     verify-kernel) exec python3 "$ROOT/scripts/kernel_artifacts.py" verify "$@" ;;
     fetch)
@@ -233,6 +347,7 @@ case $command in
     initramfs)
         run_initramfs "$@"
         ;;
+    sd-boot) exec python3 "$ROOT/scripts/sd-boot.py" "$@" ;;
     rootfs)
         exec "$ROOT/scripts/build-rootfs.sh" "$@"
         ;;

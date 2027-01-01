@@ -22,6 +22,19 @@ GS865 通过主 I²S 向 HDMI 输出音频，48 kHz、16 位、双声道 PCM，�
 
 `./build.sh fetch` 准备 Linux 源码与 BusyBox，加 `--offline` 只用本地资源，不包含 Debian 根文件系统。Linux 缓存在 `build/cache/linux.git`；可用 `GS865_LINUX_REPO` 或 `--linux-repo /path/to/linux` 指定只读本地仓库，仍以 `kernel/base-commit` 固定提交。BusyBox 软件包按发行版缓存在 `build/cache/busybox/`。SD 和 UFS 示例共用 `build/cache/apt/<suite>-arm64/` 缓存 arm64 Debian 软件包，更新软件包索引仍需联网。此缓存不随镜像发布。
 
+### 完整构建
+
+`./build.sh sd --region cn` 和 `./build.sh ufs --region cn` 分别创建一套新镜像。加 `--dry-run` 预览配置和输出路径，或加 `--check-host` 只查所选目标的依赖。用 `--jobs 8` 限制首次编译并行度。完整构建需要联网，不接受清理、覆盖或刷写参数。
+
+已有的内核产物会整套校验并复用，不自动重编。清单不能证明产物来自当前源码；更改设备树、补丁或配置后先按下文单独重建。已有目标输出时完整构建会停止。分步构建时先按安装指南 3.3、3.4 准备内核和 BusyBox，然后按下表执行。重试时从失败步骤开始，不重建已通过检查的根镜像，打包前确保目标打包文件不存在。
+
+| 步骤 | SD | UFS |
+| --- | --- | --- |
+| 根镜像 | `./build.sh rootfs --target sd --region cn` | `./build.sh rootfs --target ufs --region cn` |
+| initramfs | `./build.sh initramfs --target sd` | `./build.sh initramfs --target ufs` |
+| 打包 | `./build.sh sd-boot pack` | `./scripts/fastboot-ufs.py pack` |
+| 校验 | `./build.sh sd-boot verify` | `./scripts/fastboot-ufs.py verify` |
+
 ### 根镜像
 
 两个目标共用 debootstrap 和 Server 配置脚本。`./build.sh rootfs --target sd` 生成通过 loop 挂载的 `build/sd/root.img`；`--target ufs` 生成原生 ext4 启动所需的 `build/root.img` 与 `build/rootfs.uuid`。两条路线均先校验内核产物、安装模块，卸载后用 `e2fsck` 检查，不刷写设备。加 `--dry-run` 可预览配置，`--check-host` 可检查主机依赖。初始大小默认为 6G，可用 `local.conf` 的 `[rootfs]` 节中的 `image_size`、环境变量 `GS865_IMAGE_SIZE` 或 `--image-size 8G` 调整。目标介质需容纳完整镜像。

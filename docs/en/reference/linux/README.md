@@ -22,6 +22,19 @@ Use [build.conf](../../../../build.conf) for the region, job count, cross compil
 
 Run `./build.sh fetch` to prepare Linux and BusyBox, or add `--offline` to require local inputs. This does not fetch a Debian root filesystem. The Linux cache is `build/cache/linux.git`. Set `GS865_LINUX_REPO` or pass `--linux-repo /path/to/linux` to use a read-only local repository. The required commit still comes from `kernel/base-commit`. BusyBox packages are cached by suite in `build/cache/busybox/`. The SD and UFS examples share `build/cache/apt/<suite>-arm64/` for arm64 Debian packages; package indexes still require network access. The cache is not part of the target system.
 
+### Full builds
+
+Run `./build.sh sd --region global` or `./build.sh ufs --region global` to create a fresh set of images. Add `--dry-run` to preview settings and output paths or `--check-host` to check dependencies for that target only. Use `--jobs 8` to limit parallelism on the first compile. Full builds require network access and do not accept cleanup, overwrite or flashing options.
+
+Existing kernel artifacts are verified and reused as a set, not rebuilt automatically. The manifest cannot prove they match the current sources. Rebuild separately after changing the device tree, patches or configuration. Full builds stop if target outputs exist. To build in steps, prepare the kernel and BusyBox as in sections 3.3 and 3.4 of the installation guide, then follow this table. Retry from the failed step without rebuilding a verified root image. Packaging requires unused package output paths.
+
+| Step | SD | UFS |
+| --- | --- | --- |
+| Root image | `./build.sh rootfs --target sd --region global` | `./build.sh rootfs --target ufs --region global` |
+| Initramfs | `./build.sh initramfs --target sd` | `./build.sh initramfs --target ufs` |
+| Pack | `./build.sh sd-boot pack` | `./scripts/fastboot-ufs.py pack` |
+| Verify | `./build.sh sd-boot verify` | `./scripts/fastboot-ufs.py verify` |
+
 ### Root images
 
 Both targets use debootstrap and the same Server configuration script. `./build.sh rootfs --target sd` produces `build/sd/root.img` for loop mounting. `--target ufs` produces `build/root.img` and `build/rootfs.uuid` for native ext4 boot. Both check the kernel bundle, install modules and run `e2fsck` after unmounting. These commands never flash the device. Run `--dry-run` to inspect settings or `--check-host` to check prerequisites. Set `image_size` in the `[rootfs]` section of `local.conf`, `GS865_IMAGE_SIZE` or `--image-size 8G` to change the initial size (default 6G). Allow enough space on the target for the full image.

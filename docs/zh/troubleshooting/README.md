@@ -31,7 +31,7 @@ OpenABL 可以直接引导系统。[GS865 上的 OpenABL 1.2 不响应 USB 键�
 | 现象 | 先检查什么 |
 | --- | --- |
 | 仍从 SD 卡或 Android 启动 | 按[首次启动](../installation/first-boot.md)检查插卡状态。`Auto` 优先读取内部卷，不能用 USB 键盘切换启动源。 |
-| `no standard boot entries`、读不到 `initrd.gz` | 核对 `extlinux/extlinux.conf` 和文件名。UFS 检查[启动卷格式](../reference/boot/README.md)；SD 从备份恢复到空的第一分区，按[文件顺序](../installation/sd.md)写入。 |
+| `no standard boot entries`、读不到 `initrd.gz` | 核对 `extlinux/extlinux.conf` 和文件名。UFS 检查[启动卷格式](../reference/boot/README.md)；SD 用 `./build.sh sd-boot verify` 检查启动镜像，并按[写卡说明](../installation/sd.md)恢复第一分区，避免逐文件覆盖产生碎片。 |
 | `No bootable root.img found` | 检查 SD 第二分区根目录的 `root.img`，核对文件大小与主机一致，第一分区应使用 SD 版 `initrd.gz`。 |
 | `UFS userdata ... not found` 或 `ambiguous UFS userdata` | 从救援卡启动，核对板载 UFS 只有一个 `userdata`，再比较[文件系统 UUID](../reference/boot/README.md#ufs)。 |
 | `cannot mount the UFS root` | 从救援卡启动，确认 `userdata` 未挂载后用 `sudo e2fsck -fn /dev/disk/by-partlabel/userdata` 只读检查。发现错误先备份数据。 |

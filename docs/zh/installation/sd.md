@@ -9,47 +9,46 @@
 安装需要的工具。
 
 ```sh
-sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs dosfstools kmod
+sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs dosfstools mtools cpio kmod
 sudo apt install qemu-user qemu-user-binfmt # 原生 arm64 主机跳过这行
-./build.sh rootfs --target sd --check-host && ./build.sh initramfs --target sd
+./build.sh sd --check-host
 ```
 
-## 4.2 制作卡上的 Debian 根镜像
+## 4.2 构建 Debian Server 和启动分区
 
-以有 sudo 权限的普通用户运行。先另存已有的 `build/sd/root.img`。SD 和 UFS 使用相同的 Server 软件包、固件、音频路由和板级服务。
+以有 sudo 权限的普通用户运行。先将已有的 `build/sd/` 和 `build/initrd-init-sd.gz` 配套另存并移出输出路径。命令会准备内核和 BusyBox，创建根镜像与 SD initramfs，再打包并校验第一分区。不会写卡。
 
 ```sh
-./build.sh rootfs --target sd --region cn
+./build.sh sd --region cn
 ```
 
-等 `e2fsck` 检查通过再写卡。初始密码和 SSH 设置见[首次登录](first-boot.md)。
+看到 `Server build complete: sd` 后继续。
 
-## 4.3 分区和格式化
+> [!NOTE]
+> 如需手动构建，见[配置和分步重试](../reference/linux/README.md#完整构建)
+
+## 4.3 复核启动分区
+
+构建已自动校验。写卡前可用同一套输入再次核对 `boot.fat32.img.sha256`、文件系统、四个文件的内容和连续簇链：
+
+```sh
+./build.sh sd-boot verify
+```
+
+启动卷包含 `Image`、`gs865.dtb`、SD 版 `initrd.gz` 和 `extlinux/extlinux.conf`。不要逐个覆盖卡上的文件，碎片可能导致 OpenABL 无法启动。
+
+## 4.4 准备卡并启动
 
 > [!CAUTION]
-> **格式化会清空 SD 卡，操作前务必先备份卡内文件。**
+> 分区或格式化会破坏数据。先备份，核对读卡器、卡的容量和分区编号。`boot.fat32.img` **只能写入第一分区，不能写入整卡**，否则会覆盖分区表。不要将它当作普通文件复制。
 
-使用 MBR 分区表，分两个区。第一分区建议 1 GB，格式化为 FAT32 并标为活动分区。剩下的空间分给第二分区，格式化为 exFAT。
+用磁盘工具准备 MBR 分区表，逻辑扇区为 512 字节。第一分区从 1 MiB（LBA 2048）开始，设为活动分区，类型为 FAT32 LBA（0x0c），大小为 1 GiB（不是十进制 1 GB）。已有第一分区可以更大，多出的空间不会被启动卷使用。第二分区用剩余空间，格式化为 exFAT，确保可用空间大于根镜像的完整大小（默认 6 GiB）。
 
-| 分区 | 格式 | 内容 |
-| --- | --- | --- |
-| 第一分区(启动) | FAT32，4 KiB 簇 | `Image`、`gs865.dtb`、`initrd.gz`、`extlinux/extlinux.conf` |
-| 第二分区（根文件系统） | exFAT | `root.img`，预留至少 6 GiB |
-
-从空的第一分区开始。卡上文本文件用 LF 换行；`extlinux.conf` 的文件名与字段大小写都要与仓库中构建得到的一致。
-
-## 4.4 复制文件并启动
-
-按下表顺序把文件复制到卡上，第一分区的 `extlinux/` 目录需要新建。
-
-| 主机文件 | 卡上位置 |
+| 主机文件 | 操作 |
 | --- | --- |
-| `build/kernel/artifacts/Image` | 第一分区 `/Image` |
-| `build/kernel/artifacts/gs865.dtb` | 第一分区 `/gs865.dtb` |
-| `build/initrd-init-sd.gz` | 第一分区 `/initrd.gz`（改名） |
-| `boot/extlinux/extlinux.conf` | 第一分区 `/extlinux/extlinux.conf` |
-| `build/sd/root.img` | 第二分区 `/root.img` |
+| `build/sd/boot.fat32.img` | 卸载第一分区，用磁盘工具的“恢复分区映像”功能按块写入该分区。镜像已含 FAT32（4 KiB 簇），不要再次格式化。 |
+| `build/sd/root.img` | 挂载第二分区，作为普通文件复制到分区根目录，保留文件名 `root.img`。 |
 
-等写入完成，安全弹出，关机插卡。**第 5 节：[首次登录并核对启动介质](first-boot.md)。**
+两份镜像须使用同一套内核产物。等待写入完成，安全弹出，关机插卡。**第 5 节：[首次登录并核对启动介质](first-boot.md)。**
 > [!NOTE]
 > 受限于 OpenABL 并不能在 GS865 上正确处理 USB 设备，目前还不能在 OpenABL 阶段通过键盘调整启动设置。

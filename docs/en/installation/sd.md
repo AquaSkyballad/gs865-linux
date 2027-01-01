@@ -9,51 +9,47 @@ Continue from section 3 in the **`gs865-linux` repository root on the Linux host
 Skip the second line (QEMU) on native arm64 hosts.
 
 ```sh
-sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs dosfstools kmod
+sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs dosfstools mtools cpio kmod
 sudo apt install qemu-user qemu-user-binfmt
-./build.sh rootfs --target sd --check-host && ./build.sh initramfs --target sd
+./build.sh sd --check-host
 ```
 
-## 4.2 Create the Debian root image for the card
+## 4.2 Build Debian Server and the boot partition
 
-Run the image builder as a regular user with sudo access. Save any existing `build/sd/root.img` elsewhere first. The SD image uses the same Server packages, firmware, audio routing and board services as UFS.
+Run as a regular user with sudo access. Move any existing `build/sd/` and `build/initrd-init-sd.gz` aside together. This prepares the kernel and BusyBox, creates the root image and SD initramfs, then packs and verifies the first partition. It does not write the card.
 
 ```sh
-./build.sh rootfs --target sd --region global
+./build.sh sd --region global
 ```
 
-Wait for `e2fsck` to pass before writing the card. See [first login](first-boot.md) for the initial password and SSH setup.
+Wait for `Server build complete: sd` before continuing.
 
-## 4.3 Partition and format
+> [!NOTE]
+> To build manually, see [Settings and step-by-step retries](../reference/linux/README.md#full-builds).
+
+## 4.3 Recheck the boot partition
+
+Verification runs automatically. Before writing the card you can use the same build inputs to recheck `boot.fat32.img.sha256`, the filesystem, file contents and contiguous cluster chains:
+
+```sh
+./build.sh sd-boot verify
+```
+
+The boot volume contains `Image`, `gs865.dtb`, the SD `initrd.gz` and `extlinux/extlinux.conf`. Avoid overwriting individual files on the card: fragmentation can prevent OpenABL from booting.
+
+## 4.4 Prepare the card and boot
 
 > [!CAUTION]
-> **Formatting erases the SD card.** Connect it with a reader. In your disk utility, identify the newly attached device by its size and back up the files on it.
+> Partitioning or formatting can destroy data. Back up the card and check the reader, capacity and partition numbers. Write `boot.fat32.img` **only to the first partition, never to the whole card**. A whole-card write would overwrite the partition table. Do not copy the boot image as a regular file.
 
-Use an MBR partition table with two partitions: the first is FAT32 and carries the boot files,
-the second is exFAT and carries the root filesystem. Mark the FAT32 partition active. 1 GB is
-enough for the first partition; give the rest to the second.
+Use a disk utility to prepare an MBR card with 512-byte logical sectors. Start the first partition at 1 MiB (LBA 2048), mark it active, set its type to FAT32 LBA (0x0c) and allocate 1 GiB (not decimal 1 GB). An existing larger first partition is fine; the boot volume will not use the extra space. Format the remaining partition as exFAT and allow more free space than the full root image size (6 GiB by default).
 
-| Partition | Format | Contents |
-| --- | --- | --- |
-| First (boot) | FAT32, 4 KiB clusters | `Image`, `gs865.dtb`, `initrd.gz`, `extlinux/extlinux.conf` |
-| Second (root filesystem) | exFAT | `root.img`; allow at least 6 GiB |
-
-Start with an empty first partition. Text files on the card use LF line endings, and
-the names and the case of the fields in `extlinux.conf` must match what the build produces.
-
-## 4.4 Copy the files and boot
-
-Copy the files in this order. Create `extlinux/` on the first partition.
-
-| Host file | Location on the card |
+| Host file | Action |
 | --- | --- |
-| `build/kernel/artifacts/Image` | First partition `/Image` |
-| `build/kernel/artifacts/gs865.dtb` | First partition `/gs865.dtb` |
-| `build/initrd-init-sd.gz` | First partition `/initrd.gz` (rename it) |
-| `boot/extlinux/extlinux.conf` | First partition `/extlinux/extlinux.conf` |
-| `build/sd/root.img` | Second partition `/root.img` |
+| `build/sd/boot.fat32.img` | Unmount the first partition and use the disk utility's Restore Partition Image action to write the image to that partition. It already contains FAT32 with 4 KiB clusters. Do not reformat it. |
+| `build/sd/root.img` | Mount the second partition and copy the image to its top level as a regular file named `root.img`. |
 
-Wait for the copy to finish, eject safely and insert the card with the board powered off. **Section 5: [Log in and verify the boot device](first-boot.md).**
+Use the same kernel artifacts for both images. Wait for writes to finish, eject safely and insert the card with the board powered off. **Section 5: [Log in and verify the boot device](first-boot.md).**
 
 > [!NOTE]
 > On the GS865, you cannot use a USB keyboard to change boot settings in OpenABL.

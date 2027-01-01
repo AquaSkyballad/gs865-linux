@@ -5,7 +5,7 @@
 接着第 3 节，在 **主机的 `gs865-linux` 仓库根目录**执行。仅 4.4 节中从 Debian 重启到引导器的命令在板端执行。
 
 > [!CAUTION]
-> 这条路线替换内部系统和用户数据。要保留 Android，改用[启动 SD 卡](sd.md)。还没有检查设备、备份和构建内核时，从[安装指南第 1 节](../getting-started.md)开始。
+> 这条路线替换内部系统和用户数据。要保留 Android，改用[启动 SD 卡](sd.md)。还没有检查设备、备份和准备构建环境时，从[安装指南第 1 节](../getting-started.md)开始。
 
 ## 4.1 检查主机环境
 
@@ -14,35 +14,33 @@ sudo apt update
 sudo apt install debootstrap debian-archive-keyring gpgv ca-certificates openssl e2fsprogs kmod cpio gzip
 sudo apt install python3 dosfstools mtools util-linux android-sdk-libsparse-utils fastboot
 sudo apt install qemu-user qemu-user-binfmt # 仅 x86_64 主机需要；原生 arm64 主机跳过此行
-./build.sh check && ./build.sh rootfs --target ufs --check-host
+./build.sh ufs --check-host
 ```
 
-`./build.sh check` 使用打包脚本的工具清单检查依赖，不访问设备。`mcopy`、`mmd` 来自 `mtools`，`img2simg` 来自 `android-sdk-libsparse-utils`。两条检查命令都成功后再创建镜像。遇到 `Exec format error` 或签名检查失败，先[修复主机环境](../troubleshooting/README.md#构建失败)。
+`./build.sh ufs --check-host` 使用打包脚本的工具清单检查依赖，不访问设备。`mcopy`、`mmd` 来自 `mtools`，`img2simg` 来自 `android-sdk-libsparse-utils`。检查成功后再创建镜像。遇到 `Exec format error` 或签名检查失败，先[修复主机环境](../troubleshooting/README.md#构建失败)。
 
 ## 4.2 创建 Debian 13 镜像
 
 > [!TIP]
 > 示例使用清华大学 TUNA 镜像。海外主机把 `--region cn` 换成 `--region global` 使用 Debian 官方源。[自定义软件源](../reference/linux/README.md#debian-软件源)
 
-以有 sudo 权限的普通用户运行。第一步创建 `build/root.img`（默认 6 GiB）和 `build/rootfs.uuid`，第二步生成配套的 initramfs。两步均不覆盖已有产物，开始前请将已有文件整套另存。若只有第二步失败，重试第二步即可，不要重建根文件系统。
+以有 sudo 权限的普通用户运行。先将已有的 `build/root.img`、`build/rootfs.uuid`、`build/initrd-init-ufs.gz` 和 `build/fastboot/` 配套另存并移出输出路径。命令准备内核和 BusyBox，创建根镜像，再按其 UUID 生成 initramfs，最后打包并校验。无需连接设备。
 
 ```sh
-./build.sh rootfs --target ufs --region cn &&
-    ./build.sh initramfs --target ufs
+./build.sh ufs --region cn
 ```
 
-检查输出中有 `health check passed` 和 `Initramfs:`。将 `build/root.img`、`build/rootfs.uuid` 与 `build/initrd-init-ufs.gz` 配套保存，镜像保持卸载状态。
+看到 `Server build complete: ufs` 后继续。中途失败时保留已生成的文件，按[分步命令](../reference/linux/README.md#完整构建)重试。
 
 > [!NOTE]
 > `build/root.img` 是稀疏文件，这意味着它并不会实际占用 6GB 磁盘空间，它的实际大小取决于镜像内部的文件大小。一般来说 `build/root.img` 实际大小不超过 2GB。
 
-## 4.3 打包并校验
+## 4.3 复核镜像对
 
-`pack` 不需要连接设备。确认 `build/root.img` 已卸载，`build/fastboot/` 尚不存在。需要保留多组镜像时，每条脚本命令都加相同的 `--images 目录`。
+构建已自动校验。刷写前可再次执行离线校验：
 
 ```sh
-./scripts/fastboot-ufs.py pack &&
-    ./scripts/fastboot-ufs.py verify
+./scripts/fastboot-ufs.py verify
 ```
 
 | `build/fastboot/` 中的文件 | 用途 |

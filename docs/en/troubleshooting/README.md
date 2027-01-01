@@ -31,7 +31,7 @@ OpenABL can boot without showing a menu. [OpenABL 1.2 on the GS865 does not resp
 | Symptom | First check |
 | --- | --- |
 | Still booting from SD or into Android | Check whether the SD card should be inserted or removed for [first boot](../installation/first-boot.md). `Auto` prefers internal volumes. A USB keyboard cannot switch boot sources. |
-| `no standard boot entries` or unreadable `initrd.gz` | Check `extlinux/extlinux.conf` and file names. Check the [UFS boot volume format](../reference/boot/README.md). For SD, restore from backup to an empty first partition in [file order](../installation/sd.md). |
+| `no standard boot entries` or unreadable `initrd.gz` | Check `extlinux/extlinux.conf` and file names. Check the [UFS boot volume format](../reference/boot/README.md). For SD, run `./build.sh sd-boot verify` and [restore the first partition](../installation/sd.md) instead of overwriting individual files and risking fragmentation. |
 | `No bootable root.img found` | Check `root.img` at the top level of the second SD partition and compare its size with the host file. Use the SD `initrd.gz` on the first partition. |
 | `UFS userdata ... not found` or `ambiguous UFS userdata` | Boot a rescue card. Check that the onboard UFS has a single `userdata` and compare the [filesystem UUIDs](../reference/boot/README.md#ufs). |
 | `cannot mount the UFS root` | Boot a rescue card. With `userdata` unmounted, run `sudo e2fsck -fn /dev/disk/by-partlabel/userdata` for a read-only check. Back up data before repairs. |
